@@ -115,17 +115,24 @@ def test_comparison_only_uses_results_and_limitations(ids):
     rows[0].analysis.claims.append(sample().claims[0].model_copy(
         update={"kind": "limitation", "quote": "limited to this sample"}))
     rows[1].analysis.claims.append(sample().claims[0].model_copy(update={"kind": "method"}))
-    gap = ls.Finding(text="limited sample", evidence=[ids[0]+":2"], basis="reported")
-    tension = ls.Finding(text="different results", evidence=[i+":1" for i in ids[:2]], basis="synthesis")
+    gap = ls.QuoteFinding(text="limited sample", quotes=[2])
+    tension = ls.QuoteFinding(text="different results", quotes=[1, 3])
     tracker = Mock()
     tracker.parse.return_value = ls.Comparison(tensions=[tension], open_problems=[gap])
     base = example(ids)
     output = ls.compare_findings("rag", rows, base, tracker)
-    assert output.tensions == [tension] and output.open_problems == [gap]
-    assert not base.tensions and ids[1]+":2" not in tracker.parse.call_args.kwargs["input"]
-    gap.evidence = [ids[1]+":2"]
+    assert output.tensions[0].evidence == [ids[0]+":1", ids[1]+":1"]
+    assert output.open_problems[0].evidence == [ids[0]+":2"]
+    assert output.open_problems[0].basis == "reported"
+    assert not base.tensions and '"method"' not in tracker.parse.call_args.kwargs["input"]
+    for bad in [1, 0, 99]:
+        gap.quotes = [bad]
+        with pytest.raises(ValueError):
+            ls.compare_findings("different topic", rows, base, tracker)
+    gap.quotes = [2]
+    tension.quotes = [1, 1]
     with pytest.raises(ValueError):
-        ls.compare_findings("different topic", rows, base, tracker)
+        ls.compare_findings("same paper", rows, base, tracker)
 
 
 def test_inverted_map_metric(ids):
