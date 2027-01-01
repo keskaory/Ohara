@@ -1,21 +1,38 @@
+import json
 import re
 import time
 from datetime import datetime
 from functools import partial
 from threading import Lock
+from xml.etree import ElementTree
 
 import arxiv
 import requests
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from backend import db
+from backend import db, planner
 from backend.planner import plan_query, searches
+
+
+def validate_feed(response, **kwargs):
+    if response.status_code != 200:
+        return
+    try:
+        root = ElementTree.fromstring(response.content)
+        total = int(root.findtext("{*}totalResults", "-1"))
+    except (ElementTree.ParseError, ValueError) as exc:
+        raise requests.RequestException("invalid arxiv feed") from exc
+    entries = root.findall("{http://www.w3.org/2005/Atom}entry")
+    if root.tag != "{http://www.w3.org/2005/Atom}feed" or total < 0 or bool(total) != bool(entries):
+        raise requests.RequestException("inconsistent arxiv feed")
+
 
 # one shared client keeps arxiv requests three seconds apart across searches.
 lock = Lock()
 client = arxiv.Client(page_size=100, delay_seconds=3, num_retries=1)
 # arxiv 4.1 has no public timeout option.
+client._session.hooks["response"].append(validate_feed)
 client._session.get = partial(client._session.get, timeout=20)
 
 
@@ -59,6 +76,10 @@ def normalize(item: arxiv.Result) -> Paper | None:
     )
 
 
+def cache_key(query: str) -> str:
+    return json.dumps([planner.PLAN_VERSION, planner.planner_model(), query])
+
+
 def fetch(query: str, order: str):
     if order == "earliest":
         return list(client.results(arxiv.Search(
@@ -69,57 +90,66 @@ def fetch(query: str, order: str):
     return list(client.results(search))
 
 
-def retrieve(query: str, refresh: bool = False) -> Result:
-    with lock:
-        if not refresh:
-            with db.engine.connect() as conn:
-                saved = conn.scalar(
-                    text("SELECT result FROM retrievals WHERE query=:query AND fetched_at > :cutoff"),
-                    {"query": query, "cutoff": int(time.time()) - 86400},
-                )
-            if saved:
-                return Result.model_validate_json(saved).model_copy(update={"cached": True})
+def collect(plan: planner.Plan) -> Result:
+    result = Result(topic=plan.topic, clarification=plan.clarification)
+    if plan.clarification:
+        return result
 
-        plan = plan_query(query)
-        result = Result(topic=plan.topic, clarification=plan.clarification)
-        if plan.clarification:
-            return result
-
-        selected = {}
-        overflow = {}
-        for expression, order, limit in searches(plan):
-            try:
+    selected = {}
+    overflow = {}
+    for expression, order, limit in searches(plan):
+        try:
+            with lock:
                 items = fetch(expression, order)
-            except (arxiv.ArxivError, requests.RequestException):
-                result.failed_queries += 1
-                continue
+        except (arxiv.ArxivError, requests.RequestException):
+            result.failed_queries += 1
+            continue
 
-            for item in items:
-                paper = normalize(item)
-                if not paper:
-                    continue
-                key = paper.arxiv_id
-                previous = selected.get(key) or overflow.get(key)
-                if previous and previous.version > paper.version:
-                    paper = previous
-                if key in selected:
-                    selected[key] = paper
-                elif limit:
-                    selected[key] = paper
-                    overflow.pop(key, None)
-                    limit -= 1
-                else:
-                    overflow[key] = paper
+        papers = [p for item in items if (p := normalize(item))]
+        if items and not papers:
+            result.failed_queries += 1
+        for paper in papers:
+            key = paper.arxiv_id
+            previous = selected.get(key) or overflow.get(key)
+            if previous and previous.version > paper.version:
+                paper = previous
+            if key in selected:
+                selected[key] = paper
+            elif limit:
+                selected[key] = paper
+                overflow.pop(key, None)
+                limit -= 1
+            else:
+                overflow[key] = paper
 
-        result.papers = list(selected.values()) + list(overflow.values())[:150 - len(selected)]
-        if result.failed_queries:
-            if not result.papers:
-                raise ConnectionError("arxiv unavailable")
-            return result
+    result.papers = list(selected.values()) + list(overflow.values())[:150 - len(selected)]
+    if result.failed_queries and not result.papers:
+        raise ConnectionError("arxiv unavailable")
+    return result
 
-        with db.engine.begin() as conn:
-            conn.execute(
-                text("INSERT OR REPLACE INTO retrievals (query, result, fetched_at) VALUES (:q, :r, :t)"),
-                {"q": query, "r": result.model_dump_json(), "t": int(time.time())},
-            )
+
+def cached_result(key: str) -> Result | None:
+    with db.engine.connect() as conn:
+        saved = conn.scalar(
+            text("SELECT result FROM retrievals WHERE query=:key AND fetched_at > :cutoff"),
+            {"key": key, "cutoff": int(time.time()) - 86400},
+        )
+    if saved:
+        return Result.model_validate_json(saved).model_copy(update={"cached": True})
+
+
+def retrieve(query: str, refresh: bool = False) -> Result:
+    key = cache_key(query)
+    if not refresh and (saved := cached_result(key)):
+        return saved
+    with db.key_lock(key):
+        if not refresh and (saved := cached_result(key)):
+            return saved
+        result = collect(plan_query(query))
+        if not result.failed_queries and not result.clarification:
+            with db.engine.begin() as conn:
+                conn.execute(
+                    text("INSERT OR REPLACE INTO retrievals (query, result, fetched_at) VALUES (:q, :r, :t)"),
+                    {"q": key, "r": result.model_dump_json(), "t": int(time.time())},
+                )
         return result

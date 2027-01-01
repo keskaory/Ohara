@@ -8,7 +8,7 @@ import arxiv
 from backend import db
 from backend.curator import curate
 from backend.ranking import semantic_order, shortlist
-from backend.retrieval import Result, normalize
+from backend.retrieval import Result, cache_key, normalize
 
 HERE = Path(__file__).parent
 QUERIES = {
@@ -22,7 +22,7 @@ def load_pool(name, query, topic, client):
     ids = (HERE / f"{name}.txt").read_text().splitlines()
     with db.engine.connect() as connection:
         row = connection.exec_driver_sql(
-            "SELECT result FROM retrievals WHERE query=?", (query,)
+            "SELECT result FROM retrievals WHERE query IN (?, ?) ORDER BY fetched_at DESC", (cache_key(query), query)
         ).scalar()
     if row:
         cached = Result.model_validate_json(row)

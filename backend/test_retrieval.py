@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import arxiv
 import pytest
 import requests
@@ -17,7 +20,8 @@ def api(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'library.db'}")
     monkeypatch.setattr(db, "engine", engine)
     command.upgrade(Config(str(db.ROOT / "alembic.ini")), "head")
-    monkeypatch.setattr(retrieval, "fetch", lambda *_: pytest.fail("unexpected network call"))
+    monkeypatch.setattr(retrieval.client, "delay_seconds", 0)
+    monkeypatch.setattr(retrieval.client._session, "send", lambda *a, **kw: pytest.fail("network call"))
     yield TestClient(main.app)
     engine.dispose()
 
@@ -81,3 +85,59 @@ def test_candidate_mix(api, monkeypatch):
     assert len(set(p["arxiv_id"] for p in papers)) == 150
     assert calls == ["relevance", "relevance", "earliest", "submittedDate", "relevance"]
     assert {p["arxiv_id"][5] for p in papers} == set("12345")
+
+
+@pytest.mark.parametrize("body", [b"<html>maintenance</html>", b"<feed", b"<feed/>"])
+def test_bad_feed_preserves_complete_cache(api, monkeypatch, body):
+    with monkeypatch.context() as patch:
+        patch.setattr(retrieval, "fetch", lambda *_: [paper("2005.11401v1")])
+        api.post(URL, json={"query": "rag"})
+
+    def respond(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = body
+        return response
+
+    session = retrieval.client._session
+    monkeypatch.delattr(session, "send")
+    monkeypatch.setattr(session.get_adapter("https://"), "send", respond)
+    assert api.post(URL, json={"query": "rag", "force_refresh": True}).status_code == 503
+    assert len(api.post(URL, json={"query": "rag"}).json()["papers"]) == 1
+
+
+def test_planner_cache_identity(api, monkeypatch):
+    monkeypatch.setattr(retrieval, "fetch", lambda *_: [paper("2005.11401v1")])
+    monkeypatch.setattr(retrieval, "plan_query", lambda q: retrieval.planner.Plan(
+        topic=q, alternatives=[], clarification=None
+    ))
+    assert not retrieval.retrieve("rag").cached
+    assert retrieval.retrieve("rag").cached
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    assert not retrieval.retrieve("rag").cached
+    monkeypatch.setenv("OHARA_PLANNER_MODEL", "another")
+    assert not retrieval.retrieve("rag").cached
+    monkeypatch.setattr(retrieval.planner, "PLAN_VERSION", 99)
+    assert not retrieval.retrieve("rag").cached
+
+
+def test_cached_read_during_search(api, monkeypatch):
+    started, release = Event(), Event()
+
+    def wait_for_fetch(*args):
+        started.set()
+        assert release.wait(5)
+        return []
+
+    monkeypatch.setattr(retrieval, "fetch", lambda *_: [paper("2005.11401v1")])
+    retrieval.retrieve("rag")
+    monkeypatch.setattr(retrieval, "fetch", wait_for_fetch)
+    with ThreadPoolExecutor(3) as pool:
+        first = pool.submit(retrieval.retrieve, "gnn")
+        assert started.wait(2)
+        second = pool.submit(retrieval.retrieve, "gnn")
+        try:
+            assert pool.submit(retrieval.retrieve, "rag").result(timeout=2).cached
+        finally:
+            release.set()
+        assert not first.result().cached and second.result().cached

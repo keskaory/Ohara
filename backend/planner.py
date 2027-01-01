@@ -5,6 +5,15 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 
+PLAN_VERSION = 2
+
+
+def planner_model():
+    if os.getenv("OPENAI_API_KEY"):
+        return os.getenv("OHARA_PLANNER_MODEL", "gpt-6-luna")
+    return None
+
+
 class Plan(BaseModel):
     topic: str = Field(min_length=1, max_length=240)
     alternatives: list[str] = Field(max_length=2)
@@ -35,9 +44,9 @@ def plan_query(query: str) -> Plan:
     if topic in AMBIGUOUS:
         return Plan(topic=topic, alternatives=[], clarification=AMBIGUOUS[topic])
 
-    if os.getenv("OPENAI_API_KEY"):
+    if model := planner_model():
         response = OpenAI(timeout=15, max_retries=1).responses.parse(
-            model=os.getenv("OHARA_PLANNER_MODEL", "gpt-6-luna"),
+            model=model,
             instructions=(
                 "interpret the user's data science topic for arxiv. give a short canonical "
                 "topic and up to two distinct academic synonyms as plain phrases. "
