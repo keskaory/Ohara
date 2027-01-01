@@ -16,7 +16,15 @@ Each search waits for up to five arXiv queries. The response includes up to 150 
 
 Ohara saves successful searches, including the query and abstracts, in `data/ohara.sqlite3`. After 24 hours, the next search checks arXiv again. Set `force_refresh` to `true` to check sooner. A partial refresh leaves the last complete result in place.
 
-By default, Ohara expands common terms locally. To have OpenAI plan searches, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and restart. This sends the topic to OpenAI and can incur charges. Use `OHARA_PLANNER_MODEL` to pick a model that supports structured outputs.
+By default, Ohara expands common terms locally. To have OpenAI plan searches and review shortlisted papers, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and restart. This sends the topic to OpenAI and can incur charges. Use `OHARA_PLANNER_MODEL` and `OHARA_CURATOR_MODEL` to pick models that support structured outputs.
+
+## Rank the results
+
+Send the same request to `POST /api/v1/ranking`. The first run downloads [MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) from Hugging Face. The quantized model runs locally on an AVX2 CPU.
+
+Ohara scores each title and abstract against the topic. The shortlist keeps up to 40 papers and reserves space for surveys, earlier work, recent papers and other research areas. The endpoint returns up to 20 papers with selection reasons. The raw `score` isn't a probability. The local cutoff is a heuristic that still needs calibration.
+
+With a key, each ranking request sends the shortlisted titles, dates, IDs and abstracts to OpenAI, even when retrieval was cached. The curator scores relevance, contribution, distinctiveness, educational value and emerging research coverage. Ohara weights those scores at 35%, 25%, 15%, 15% and 10%. Papers below 60/100 for direct relevance drop out. The remaining papers compete for slots by reading role. Roles are estimates.
 
 ## Checks
 
@@ -34,3 +42,9 @@ Each file in `backend/benchmarks/*.txt` contains 150 versioned arXiv IDs in retr
 `reference.csv` lists five papers per topic to check for coverage. Compare IDs without the version suffix. The first two searches found all five. The GNN search found three and missed papers on graph convolution and graph attention. A ranker can't recover those two from this candidate pool.
 
 I picked these examples after looking at the results. Use them for debugging, not as an independent quality score.
+
+After starting Ohara once, run `.\.venv\Scripts\python.exe -m backend.benchmarks.compare`. It checks the cached IDs and downloads the pinned versions from arXiv if needed. Stop other searches while it runs. The default comparison makes no paid calls.
+
+Across all three top-20 lists, the original retrieval order included 0 of the 15 reference papers. MiniLM alone found 4. Reserving spots for different kinds of work brought that to 6, including the original RAG paper. Local ranking took about 6–7 seconds per pool on my machine.
+
+Add `--llm` to compare the curator on the first 40 retrieved papers against the same curator on the local shortlist. This runs six paid reviews before any retries.
