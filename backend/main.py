@@ -1,11 +1,16 @@
+import os
 import re
+from time import perf_counter
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.curator import Recommendation, curate
 from backend.db import engine
+from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
 app = FastAPI(title="Ohara")
@@ -37,3 +42,46 @@ def search(request: Search) -> Result:
         raise HTTPException(503, "Could not reach arXiv. Try again later.") from exc
     except (OpenAIError, ValueError) as exc:
         raise HTTPException(502, "Could not plan this search. Try rephrasing it.") from exc
+
+
+class Ranking(BaseModel):
+    topic: str
+    clarification: str | None
+    failed_queries: int
+    retrieval_cached: bool
+    candidates: int
+    shortlisted: int
+    mode: Literal["local", "hybrid", "skipped"]
+    ranking_ms: int
+    papers: list[Recommendation]
+
+
+@app.post("/api/v1/ranking")
+def rank(request: Search) -> Ranking:
+    result = search(request)
+    started = perf_counter()
+    try:
+        candidates = shortlist(semantic_order(result.topic, result.papers))
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, "Could not load or run MiniLM.") from exc
+
+    mode = "local" if result.papers else "skipped"
+    if candidates and os.getenv("OPENAI_API_KEY"):
+        try:
+            papers = curate(result.topic, candidates)
+        except (OpenAIError, ValueError) as exc:
+            raise HTTPException(502, "Could not validate the paper rankings.") from exc
+        mode = "hybrid"
+    else:
+        papers = [Recommendation(**c.model_dump()) for c in candidates[:20]]
+    return Ranking(
+        topic=result.topic,
+        clarification=result.clarification,
+        failed_queries=result.failed_queries,
+        retrieval_cached=result.cached,
+        candidates=len(result.papers),
+        shortlisted=len(candidates),
+        mode=mode,
+        ranking_ms=round((perf_counter() - started) * 1000),
+        papers=papers,
+    )

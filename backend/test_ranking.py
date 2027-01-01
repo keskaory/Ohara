@@ -27,8 +27,9 @@ def test_shortlist(monkeypatch):
     pool = papers(100)
     pool[75].title = "a survey of retrieval"
     pool[76].categories = ["cs.IR"]
-    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [50 - abs(i - 49) for i in range(100)])
-    ranked = ranking.shortlist("retrieval", pool)
+    scores = [8 - abs(i - 49) / 20 for i in range(99)] + [1]
+    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: scores)
+    ranked = ranking.shortlist(ranking.semantic_order("retrieval", pool))
     assert len(ranked) == len({p.paper.arxiv_id for p in ranked}) == 40
     assert ranked[0].paper == pool[49]
     top = [candidate.paper for candidate in ranked[:20]]
@@ -37,6 +38,6 @@ def test_shortlist(monkeypatch):
 
 
 def test_small_pool(monkeypatch):
-    assert ranking.shortlist("rag", []) == []
+    assert ranking.shortlist([]) == []
     monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [-4, 2])
-    assert [c.score for c in ranking.shortlist("rag", papers(2))] == [2]
+    assert [c.score for c in ranking.shortlist(ranking.semantic_order("rag", papers(2)))] == [2]

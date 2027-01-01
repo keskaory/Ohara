@@ -1,5 +1,4 @@
 import re
-from collections import Counter
 
 from pydantic import BaseModel
 
@@ -13,33 +12,50 @@ class Candidate(BaseModel):
     reason: str
 
 
-def shortlist(topic: str, papers: list[Paper]) -> list[Candidate]:
+def semantic_order(topic: str, papers: list[Paper]) -> list[Candidate]:
     if not papers:
         return []
     scores = encoder.scores(topic, papers)
     ranked = sorted(zip(papers, scores, strict=True), key=lambda pair: -pair[1])
-    selected = {}
-    categories = Counter()
+    return [Candidate(paper=p, score=s, reason=f"semantic match for {topic}") for p, s in ranked]
 
-    def take(pool, count, reason):
-        for paper, score in pool:
-            if paper.arxiv_id in selected or score <= 0:
+
+def shortlist(ranked: list[Candidate]) -> list[Candidate]:
+    if not ranked:
+        return []
+    # raw minilm logits, not probabilities. skip weak matches even in reserved slots.
+    floor = max(0, ranked[0].score - 5)
+    eligible = [c for c in ranked if c.score > floor]
+    surveys, studies = [], []
+    for c in eligible:
+        if re.search(r"\b(survey|review|tutorial)\b", c.paper.title, re.I):
+            surveys.append(c)
+        else:
+            studies.append(c)
+
+    selected = {}
+    categories = set()
+
+    def take(pool, count, reason=None):
+        for c in pool:
+            if c.paper.arxiv_id in selected:
                 continue
-            selected[paper.arxiv_id] = Candidate(paper=paper, score=score, reason=reason)
-            categories.update(paper.categories[:1])
+            selected[c.paper.arxiv_id] = c.model_copy(update={"reason": reason}) if reason else c
+            categories.update(c.paper.categories[:1])
             count -= 1
             if count == 0:
-                break
+                return
 
-    surveys = [(p, s) for p, s in ranked if re.search(r"\b(survey|review|tutorial)\b", p.title, re.I)]
-    dated = sorted(ranked, key=lambda pair: pair[0].published)
+    dated = sorted(studies, key=lambda c: c.paper.published)
+    early_surveys = sorted(surveys, key=lambda c: c.paper.published)
     for size in (20, 40):
-        take(ranked, 14, "high semantic match to the topic")
-        take(surveys, 2, "survey or review of the topic")
+        take(studies, 14)
+        take(surveys, 1, "survey or review of the topic")
+        take(early_surveys, 1, "early survey or review in this collection")
         take(dated, 2, "earlier work in this collection")
         take(reversed(dated), 1, "recent work in this collection")
-        other = ((p, s) for p, s in ranked if p.categories and not categories[p.categories[0]])
+        other = (c for c in studies if c.paper.categories and c.paper.categories[0] not in categories)
         take(other, 1, "covers another arXiv category")
         if len(selected) < size:
-            take(ranked, size - len(selected), "high semantic match to the topic")
+            take(eligible, size - len(selected))
     return list(selected.values())

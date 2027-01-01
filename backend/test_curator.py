@@ -1,0 +1,71 @@
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import curator, main, ranking
+from backend.retrieval import Result
+from backend.test_ranking import papers
+
+
+@pytest.fixture
+def api(monkeypatch):
+    pool = papers(45)
+    monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="rag", papers=pool))
+    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [8] * len(pool))
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    client = MagicMock()
+    monkeypatch.setattr(curator, "OpenAI", lambda **kwargs: client)
+    parse = client.__enter__.return_value.responses.parse
+    reviews = [
+        curator.Review(
+            arxiv_id=c.paper.arxiv_id,
+            relevance=90,
+            contribution=70,
+            distinctiveness=60,
+            educational_value=80,
+            emerging_coverage=50,
+            role="method",
+            reason="explains the approach",
+        )
+        for c in ranking.shortlist(ranking.semantic_order("rag", pool))
+    ]
+    parse.return_value.output_parsed = curator.Reviews(reviews=reviews)
+    return TestClient(main.app), reviews, parse
+
+
+def test_hybrid(api):
+    client, reviews, parse = api
+    reviews[0].relevance = 59
+    reviews[-1].role = "survey"
+    reviews[-1].relevance = 65
+    result = client.post("/api/v1/ranking", json={"query": "rag"}).json()
+    assert result["mode"] == "hybrid"
+    assert result["shortlisted"] == 40 and len(result["papers"]) == 20
+    assert result["papers"][0]["curator_score"] == 75
+    assert result["papers"][-1]["role"] == "survey"
+    assert reviews[0].arxiv_id not in [p["paper"]["arxiv_id"] for p in result["papers"]]
+    assert parse.call_args.kwargs["store"] is False
+
+
+@pytest.mark.parametrize("bad_id", ["invented", "2001.00001"])
+def test_invalid_review_ids(api, bad_id):
+    client, reviews, _ = api
+    reviews[0].arxiv_id = bad_id
+    assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 502
+
+
+def test_no_key(api, monkeypatch):
+    client, _, parse = api
+    monkeypatch.delenv("OPENAI_API_KEY")
+    result = client.post("/api/v1/ranking", json={"query": "rag"}).json()
+    assert result["mode"] == "local" and len(result["papers"]) == 20
+    parse.assert_not_called()
+
+
+def test_clarification(api, monkeypatch):
+    client, _, parse = api
+    monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="ir", clarification="which field?"))
+    result = client.post("/api/v1/ranking", json={"query": "ir"}).json()
+    assert result["mode"] == "skipped" and result["clarification"]
+    parse.assert_not_called()
