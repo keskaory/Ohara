@@ -98,10 +98,10 @@ def generate(budget: Budget, stage, model, prompt, payload, schema, tokens, vali
                 )
                 validate(result)
             except ValueError as exc:
-                budget.invalid_output(stage, retry=attempt < 2)
+                error = "invalid output schema" if isinstance(exc, ValidationError) else str(exc)
+                budget.invalid_output(stage, error, retry=attempt < 2)
                 if attempt == 2:
                     raise
-                error = "invalid output schema" if isinstance(exc, ValidationError) else str(exc)
                 instructions = f"{prompt}\nCorrect this validation error and regenerate: {error}"
                 continue
             db.save_model(key, result.model_dump_json())

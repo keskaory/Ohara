@@ -40,7 +40,8 @@ def measure(name, query, topic, live):
             report.update(status="failed", error=str(exc))
     report["total_s"] = round(perf_counter() - start, 2)
     report["model_load_s"] = round(budget.stats.pop("load_ns", 0) / 1e9, 2)
-    report["validation_failures"] = sum(v for k, v in budget.stats.items() if k.endswith("_invalid"))
+    report["validation_failures"] = budget.validation_errors.total()
+    report["errors"] = budget.validation_errors
     report["retries"] = budget.stats["retries"]
     return {**report, **budget.stats}
 

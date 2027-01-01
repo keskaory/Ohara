@@ -190,8 +190,8 @@ def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys):
         tracker = main.Budget()
         assert len(main.retrieve(request.query, request.force_refresh, tracker).papers) == 5
         tracker.stats["load_ns"] = 500_000_000
-        tracker.invalid_output("curator", retry=True)
-        tracker.invalid_output("curator", retry=False)
+        tracker.invalid_output("curator", "missing id", retry=True)
+        tracker.invalid_output("curator", "missing id", retry=False)
         return main.research.Research(topic=request.query, search_id=tracker.id, status="partial")
 
     monkeypatch.setattr(main, "research_topic", research)
@@ -200,6 +200,7 @@ def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys):
     assert [r["topic"] for r in reports] == ["rag", "gnn", "diffusion-policy"]
     for report in reports:
         assert report["model_load_s"] == 0.5
+        assert report["errors"] == {"curator: missing id": 2}
         assert report["validation_failures"] == 2 and report["retries"] == 1
     assert models.provider() == "openai"
 

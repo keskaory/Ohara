@@ -25,10 +25,11 @@ class Budget:
         self.spent = 0
         self.lock = Lock()
         self.stats = Counter()
+        self.validation_errors = Counter()
 
-    def invalid_output(self, stage, retry):
+    def invalid_output(self, stage, error, retry):
         with self.lock:
-            self.stats[f"{stage}_invalid"] += 1
+            self.validation_errors[f"{stage}: {error}"] += 1
             self.stats["retries"] += int(retry)
 
     def parse(self, stage, *, model, instructions, input, text_format, max_output_tokens):
