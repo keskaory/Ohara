@@ -237,7 +237,7 @@ def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
     items[0].selection.paper.arxiv_id = "2005.11401"
     pool = Mock(papers=papers(5), failed_queries=0)
     monkeypatch.setattr(pipeline, "load_pool", lambda *_: pool)
-    monkeypatch.setattr(main, "run_ranking", lambda request, tracker: Mock(
+    monkeypatch.setattr(main, "run_ranking", lambda request, tracker, strategy: Mock(
         papers=[row.selection for row in items], topic="rag", failed_queries=0, ranking_ms=1234,
     ))
     result = main.research.Research(topic="rag", search_id="test", status="partial", records=items)
@@ -247,3 +247,40 @@ def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
     assert report["references"] == 1 and report["ranking_s"] == 1.234
     assert report["claims"] == 5 and report["ids"][0] == "2005.11401"
     assert loads((tmp_path / "rag.json").read_text())["records"][0]["evidence_ids"] == ["2005.11401:1"]
+
+
+@pytest.mark.parametrize("strategy", ["light", "minilm"])
+def test_fast_ranking_keeps_analysis_and_validation(strategy, local, monkeypatch):
+    monkeypatch.setenv("OHARA_LOCAL_RANKING", strategy)
+    pool = papers(40)
+    pool[30].title = "a survey of rag"
+    monkeypatch.setattr(main, "retrieve", lambda *_: retrieval.Result(topic="rag", papers=pool))
+    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: list(range(40, 0, -1)))
+    picks = [dict(number=n, role="method", score=90, reason="compares retrieval") for n in range(1, 8)]
+    replies = []
+    for numbers in ([picks[0], picks[0]], [dict(picks[0], number=13)], picks):
+        replies.append(Mock(json=lambda batch=numbers: {
+            "done": True, "message": {"content": dumps({"picks": batch})}
+        }))
+    local.post.side_effect = replies
+    build = Mock(return_value=main.research.Research(topic="rag", search_id="test", status="limited"))
+    monkeypatch.setattr(main.research, "build", build)
+    for _ in range(2):
+        main.research_topic(main.Search(query="rag"))
+    selected = build.call_args.args[1]
+    assert len(selected) == 7 and selected[0].paper == pool[0]
+    if strategy == "light":
+        assert local.post.call_count == 3
+        payload = loads(local.post.call_args.kwargs["json"]["messages"][1]["content"])
+        assert len(payload["papers"]) == 12
+        assert pool[30].title in [row[0] for row in payload["papers"].values()]
+    else:
+        local.post.assert_not_called()
+        assert [p.paper for p in selected] == pool[:7]
+
+
+def test_unknown_ranking_rejected_before_search(local, monkeypatch):
+    monkeypatch.setenv("OHARA_LOCAL_RANKING", "typo")
+    response = TestClient(main.app).post("/api/v1/research", json={"query": "rag"})
+    assert response.status_code == 503
+    local.post.assert_not_called()

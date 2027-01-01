@@ -24,7 +24,7 @@ def semantic_order(topic: str, papers: list[Paper]) -> list[Candidate]:
     return [Candidate(paper=p, score=s, reason=f"semantic match for {topic}") for p, s in ranked]
 
 
-def shortlist(ranked: list[Candidate]) -> list[Candidate]:
+def shortlist(ranked: list[Candidate], *, compact=False) -> list[Candidate]:
     if not ranked:
         return []
     # raw minilm logits, not probabilities. skip weak matches even in reserved slots.
@@ -51,8 +51,8 @@ def shortlist(ranked: list[Candidate]) -> list[Candidate]:
 
     dated = sorted(studies, key=lambda c: c.paper.published)
     early_surveys = sorted(surveys, key=lambda c: c.paper.published)
-    for size in (20, 40):
-        take(studies, 14)
+    for size in ((12,) if compact else (20, 40)):
+        take(studies, 6 if compact else 14)
         take(surveys, 1, "survey or review of the topic")
         take(early_surveys, 1, "early survey or review in this collection")
         take(dated, 2, "earlier work in this collection")

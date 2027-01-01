@@ -1,3 +1,4 @@
+import os
 import re
 from time import perf_counter
 from typing import Literal
@@ -9,9 +10,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.budget import Budget, BudgetError
-from backend.curator import Recommendation, curate
+from backend.curator import Recommendation, curate, quick_picks, redundant
 from backend import db, encoder, models, research
-from backend.ranking import semantic_order, shortlist
+from backend.ranking import MIN_SCORE, semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
 app = FastAPI(title="Ohara")
@@ -80,18 +81,24 @@ def rank(request: Search) -> Ranking:
     return run_ranking(request, Budget())
 
 
-def run_ranking(request: Search, budget: Budget) -> Ranking:
+def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
     result = run_search(request, budget)
     started = perf_counter()
     try:
-        candidates = shortlist(semantic_order(result.topic, result.papers))
+        ranked = semantic_order(result.topic, result.papers)
+        if strategy == "minilm":
+            seen = []
+            candidates = [c for c in ranked if c.score >= MIN_SCORE and not redundant(c.paper.abstract, seen)][:7]
+        else:
+            candidates = shortlist(ranked, compact=strategy == "light")
     except encoder.EncoderError as exc:
         raise HTTPException(503, "Could not load or run MiniLM.") from exc
 
     mode = "local" if result.papers else "skipped"
-    if candidates and models.enabled():
+    if candidates and strategy != "minilm" and models.enabled():
         try:
-            papers = curate(result.topic, candidates, budget)
+            select = quick_picks if strategy == "light" else curate
+            papers = select(result.topic, candidates, budget)
         except (OpenAIError, ValueError) as exc:
             raise HTTPException(502, "Could not validate the paper rankings.") from exc
         mode = "hybrid"
@@ -119,7 +126,12 @@ def research_topic(request: Search) -> research.Research:
     if not models.enabled():
         raise HTTPException(503, "Set OPENAI_API_KEY in .env and restart Ohara to analyze papers.")
     budget = Budget()
-    ranking = run_ranking(request, budget)
+    strategy = "full"
+    if models.provider() == "ollama":
+        strategy = os.getenv("OHARA_LOCAL_RANKING", "full")
+        if strategy not in ("full", "light", "minilm"):
+            raise models.ModelError("Set OHARA_LOCAL_RANKING to full, light or minilm.")
+    ranking = run_ranking(request, budget, strategy)
     if not ranking.papers:
         return research.Research(
             topic=ranking.topic, search_id=budget.id, status=ranking.status,

@@ -21,8 +21,9 @@ def measure(name, query, topic, live, output=None):
     retrieve = main.retrieve
     rank = main.run_ranking
 
-    def timed_rank(request, tracker):
-        ranking = rank(request, tracker)
+    def timed_rank(request, tracker, strategy):
+        report["ranking"] = strategy
+        ranking = rank(request, tracker, strategy)
         report["ranking_s"] = ranking.ranking_ms / 1000
         return ranking
 
@@ -65,8 +66,8 @@ def measure(name, query, topic, live, output=None):
     return {**report, **budget.stats}
 
 
-def run(live=False, output=None):
-    with patch.dict(os.environ, OHARA_PROVIDER="ollama"), patch.object(
+def run(live=False, output=None, ranking="full"):
+    with patch.dict(os.environ, OHARA_PROVIDER="ollama", OHARA_LOCAL_RANKING=ranking), patch.object(
         db, "cached_model", return_value=None
     ), patch.object(db, "save_model"):
         for name, (query, topic) in QUERIES.items():
@@ -77,5 +78,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="refresh arxiv instead of using pinned papers")
     parser.add_argument("--output", type=Path, help="save research responses for evidence review")
+    parser.add_argument("--ranking", choices=["full", "light", "minilm"], default="full")
     args = parser.parse_args()
-    run(args.live, args.output)
+    run(args.live, args.output, args.ranking)

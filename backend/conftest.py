@@ -9,6 +9,7 @@ from backend import db
 @pytest.fixture(autouse=True)
 def isolated_library(tmp_path, monkeypatch):
     monkeypatch.setenv("OHARA_PROVIDER", "openai")
+    monkeypatch.delenv("OHARA_LOCAL_RANKING", raising=False)
     for name in ("OPENAI_API_KEY", "OHARA_CURATOR_MODEL", "OHARA_PLANNER_MODEL", "MAX_SEARCH_COST_USD"):
         monkeypatch.delenv(name, raising=False)
     for name in ("OHARA_ANALYST_MODEL", "OHARA_SYNTHESIS_MODEL", "OHARA_GUIDE_MODEL"):
