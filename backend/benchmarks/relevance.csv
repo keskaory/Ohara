@@ -1,0 +1,133 @@
+split,topic,version_id,relevant
+calibration,time series forecasting,2501.07048v1,1
+calibration,time series forecasting,1901.00069v1,1
+calibration,time series forecasting,2201.01413v2,0
+calibration,time series forecasting,1610.04783v1,0
+calibration,time series forecasting,2608.17164v1,1
+calibration,time series forecasting,2508.04231v2,1
+calibration,time series forecasting,2401.03006v2,1
+calibration,time series forecasting,2611.06559v2,1
+calibration,time series forecasting,2010.00567v1,0
+calibration,time series forecasting,2505.04163v1,1
+calibration,time series forecasting,2306.02326v1,1
+calibration,time series forecasting,2207.10941v1,1
+calibration,time series forecasting,2410.11674v2,1
+calibration,time series forecasting,2202.10808v2,1
+calibration,time series forecasting,2101.09645v1,1
+calibration,time series forecasting,2504.17664v2,0
+calibration,time series forecasting,2412.17603v1,1
+calibration,time series forecasting,2007.13156v2,0
+calibration,time series forecasting,2405.15124v4,1
+calibration,time series forecasting,2610.12232v1,1
+calibration,time series forecasting,2511.15350v1,1
+calibration,time series forecasting,2109.10285v2,0
+calibration,time series forecasting,2209.13525v1,1
+calibration,time series forecasting,2303.18205v2,1
+calibration,time series forecasting,2305.10721v2,1
+calibration,time series forecasting,2402.10835v5,1
+calibration,time series forecasting,1811.01533v1,0
+calibration,time series forecasting,2202.11910v1,1
+calibration,time series forecasting,2411.15716v1,1
+calibration,time series forecasting,1909.09149v1,0
+calibration,time series forecasting,2403.04477v1,1
+calibration,time series forecasting,2407.16445v2,1
+calibration,time series forecasting,2404.18730v1,1
+holdout,small language models,2605.04221v2,1
+holdout,small language models,2411.02939v1,1
+holdout,small language models,2612.40786v1,0
+holdout,small language models,2405.06640v1,0
+holdout,small language models,2409.12586v1,1
+holdout,small language models,2509.07399v1,1
+holdout,small language models,2406.02224v4,1
+holdout,small language models,2410.20011v1,1
+holdout,small language models,2402.09269v2,0
+holdout,small language models,2506.22486v1,1
+holdout,small language models,2502.11573v1,1
+holdout,small language models,2607.18767v1,1
+holdout,small language models,2603.21389v1,1
+holdout,small language models,2410.15570v1,1
+holdout,small language models,2603.03203v3,1
+holdout,small language models,2610.13455v1,0
+holdout,small language models,2307.08189v2,1
+holdout,small language models,2311.09410v4,0
+holdout,small language models,2611.41807v1,1
+holdout,small language models,2607.20456v1,1
+holdout,small language models,2504.16584v1,1
+holdout,small language models,2304.12749v2,0
+holdout,small language models,2510.02347v1,1
+holdout,small language models,2508.15478v2,1
+holdout,small language models,2607.05571v1,1
+holdout,small language models,2601.14051v1,1
+holdout,small language models,2307.05782v2,0
+holdout,small language models,2505.08588v1,1
+holdout,small language models,2409.17171v2,1
+holdout,small language models,2406.13138v2,0
+holdout,small language models,2603.07017v1,1
+holdout,small language models,2401.11864v5,1
+holdout,small language models,2405.20347v1,1
+holdout,federated learning,1910.07796v1,1
+holdout,federated learning,2305.11236v1,1
+holdout,federated learning,1911.05473v1,0
+holdout,federated learning,2410.15882v1,1
+holdout,federated learning,2209.00564v1,1
+holdout,federated learning,2405.00909v1,1
+holdout,federated learning,2007.06081v1,1
+holdout,federated learning,2206.00686v2,1
+holdout,federated learning,2002.03757v3,0
+holdout,federated learning,2206.05575v5,1
+holdout,federated learning,2510.14208v2,1
+holdout,federated learning,2007.04806v1,1
+holdout,federated learning,2402.00342v2,1
+holdout,federated learning,2302.13473v2,1
+holdout,federated learning,2311.15382v1,1
+holdout,federated learning,2005.09532v5,0
+holdout,federated learning,2008.06767v2,1
+holdout,federated learning,1704.02718v1,0
+holdout,federated learning,2306.09912v4,1
+holdout,federated learning,2408.09545v2,1
+holdout,federated learning,2409.13004v1,1
+holdout,federated learning,2501.13516v2,0
+holdout,federated learning,1911.07963v2,1
+holdout,federated learning,2004.11794v2,1
+holdout,federated learning,2007.14390v5,1
+holdout,federated learning,2011.06393v1,1
+holdout,federated learning,1605.07991v1,0
+holdout,federated learning,1910.04956v2,1
+holdout,federated learning,2202.01666v5,1
+holdout,federated learning,2506.16394v3,0
+holdout,federated learning,2209.05424v1,1
+holdout,federated learning,1912.06733v1,1
+holdout,federated learning,1910.03581v1,1
+holdout,ai agent memory,2602.03224v2,1
+holdout,ai agent memory,2605.09033v3,1
+holdout,ai agent memory,2601.19902v1,0
+holdout,ai agent memory,2505.00458v2,0
+holdout,ai agent memory,2609.05553v1,1
+holdout,ai agent memory,2601.18642v2,1
+holdout,ai agent memory,2602.08369v1,1
+holdout,ai agent memory,2606.06448v2,1
+holdout,ai agent memory,0902.1577v2,0
+holdout,ai agent memory,2605.26252v1,1
+holdout,ai agent memory,2611.20144v1,1
+holdout,ai agent memory,2609.30558v1,1
+holdout,ai agent memory,2604.09000v2,1
+holdout,ai agent memory,2609.34385v1,1
+holdout,ai agent memory,2612.21580v1,1
+holdout,ai agent memory,2001.11773v1,0
+holdout,ai agent memory,2603.04428v1,1
+holdout,ai agent memory,2003.04293v2,0
+holdout,ai agent memory,2602.02007v4,1
+holdout,ai agent memory,2611.24422v1,1
+holdout,ai agent memory,2607.13157v1,1
+holdout,ai agent memory,cs/9904018v1,0
+holdout,ai agent memory,2610.22209v1,1
+holdout,ai agent memory,2609.29144v2,1
+holdout,ai agent memory,2612.33267v1,1
+holdout,ai agent memory,2605.27825v1,1
+holdout,ai agent memory,1907.06069v1,0
+holdout,ai agent memory,2611.17068v1,1
+holdout,ai agent memory,2611.05791v1,1
+holdout,ai agent memory,quant-ph/9612003v2,0
+holdout,ai agent memory,2602.05665v1,1
+holdout,ai agent memory,2610.29823v1,1
+holdout,ai agent memory,2602.06052v4,1

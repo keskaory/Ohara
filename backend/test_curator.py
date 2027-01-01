@@ -78,3 +78,13 @@ def test_broken_model(monkeypatch):
     monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="rag", papers=papers(1)))
     monkeypatch.setattr(ranking.encoder, "load", MagicMock(side_effect=InvalidProtobuf("bad weights")))
     assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 503
+
+
+def test_weak_matches_skip_paid_review(api, monkeypatch):
+    client, _, parse = api
+    monkeypatch.setattr(ranking.encoder, "scores", lambda _, pool: [-1] * len(pool))
+    body = client.post("/api/v1/ranking", json={"query": "rag"}).json()
+    assert body["status"] == "insufficient_relevance" and not body["papers"]
+    parse.assert_not_called()
+    monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="empty"))
+    assert client.post("/api/v1/ranking", json={"query": "empty"}).json()["status"] == "no_results"

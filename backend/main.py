@@ -52,6 +52,7 @@ class Ranking(BaseModel):
     candidates: int
     shortlisted: int
     mode: Literal["local", "hybrid", "skipped"]
+    status: Literal["ranked", "clarification", "no_results", "insufficient_relevance"]
     ranking_ms: int
     papers: list[Recommendation]
 
@@ -74,7 +75,11 @@ def rank(request: Search) -> Ranking:
         mode = "hybrid"
     else:
         papers = [Recommendation(paper=c.paper, score=c.score, reason=c.reason) for c in candidates[:20]]
+    status = "ranked" if papers else "insufficient_relevance"
+    if not result.papers:
+        status = "clarification" if result.clarification else "no_results"
     return Ranking(
+        status=status,
         topic=result.topic,
         clarification=result.clarification,
         failed_queries=result.failed_queries,

@@ -39,5 +39,5 @@ def test_shortlist(monkeypatch):
 
 def test_small_pool(monkeypatch):
     assert ranking.shortlist([]) == []
-    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [-4, 2])
-    assert [c.score for c in ranking.shortlist(ranking.semantic_order("rag", papers(2)))] == [2]
+    monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [-4, 4])
+    assert [c.score for c in ranking.shortlist(ranking.semantic_order("rag", papers(2)))] == [4]

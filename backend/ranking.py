@@ -6,6 +6,10 @@ from backend import encoder
 from backend.retrieval import Paper
 
 
+# midpoint between nearby classification papers and forecasting papers, rounded down.
+MIN_SCORE = 2.5
+
+
 class Candidate(BaseModel):
     paper: Paper
     score: float
@@ -24,8 +28,7 @@ def shortlist(ranked: list[Candidate]) -> list[Candidate]:
     if not ranked:
         return []
     # raw minilm logits, not probabilities. skip weak matches even in reserved slots.
-    floor = max(0, ranked[0].score - 5)
-    eligible = [c for c in ranked if c.score > floor]
+    eligible = [c for c in ranked if c.score >= MIN_SCORE]
     surveys, studies = [], []
     for c in eligible:
         if re.search(r"\b(survey|review|tutorial)\b", c.paper.title, re.I):
