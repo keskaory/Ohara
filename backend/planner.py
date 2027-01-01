@@ -64,7 +64,7 @@ def plan_query(query: str) -> Plan:
 
 def searches(plan: Plan) -> list[tuple[str, str, int]]:
     def terms(text):
-        return re.findall(r"[\w]+(?:-[\w]+)*", text)[:16]
+        return re.findall(r"\w+(?:[-.]\w+)*(?:\+\+|#)?", text)[:16]
 
     words = terms(plan.topic)
     if not words:

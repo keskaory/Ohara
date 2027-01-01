@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.curator import Recommendation, curate
-from backend.db import engine
+from backend import db, encoder
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
@@ -19,8 +19,8 @@ app = FastAPI(title="Ohara")
 @app.get("/api/v1/health")
 def health():
     try:
-        with engine.connect() as connection:
-            connection.exec_driver_sql("SELECT id FROM landscapes LIMIT 1")
+        with db.engine.connect() as connection:
+            connection.exec_driver_sql("SELECT id, query, result, fetched_at FROM landscapes, retrievals LIMIT 0")
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Database unavailable") from exc
     return {"status": "ok"}
@@ -62,7 +62,7 @@ def rank(request: Search) -> Ranking:
     started = perf_counter()
     try:
         candidates = shortlist(semantic_order(result.topic, result.papers))
-    except (OSError, RuntimeError) as exc:
+    except encoder.EncoderError as exc:
         raise HTTPException(503, "Could not load or run MiniLM.") from exc
 
     mode = "local" if result.papers else "skipped"
@@ -73,7 +73,7 @@ def rank(request: Search) -> Ranking:
             raise HTTPException(502, "Could not validate the paper rankings.") from exc
         mode = "hybrid"
     else:
-        papers = [Recommendation(**c.model_dump()) for c in candidates[:20]]
+        papers = [Recommendation(paper=c.paper, score=c.score, reason=c.reason) for c in candidates[:20]]
     return Ranking(
         topic=result.topic,
         clarification=result.clarification,

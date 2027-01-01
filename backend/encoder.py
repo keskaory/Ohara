@@ -29,7 +29,19 @@ def load():
     return tokenizer.compile(), session
 
 
+class EncoderError(RuntimeError):
+    pass
+
+
 def scores(topic: str, papers: list[Paper]) -> list[float]:
+    # native runtime exceptions don't share a common base class.
+    try:
+        return _predict(topic, papers)
+    except Exception as exc:
+        raise EncoderError("could not run minilm") from exc
+
+
+def _predict(topic: str, papers: list[Paper]) -> list[float]:
     # keep one inference batch on the cpu even when searches overlap.
     with lock:
         tokenizer, session = load()

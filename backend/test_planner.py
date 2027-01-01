@@ -38,3 +38,8 @@ def test_llm_plan(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
     monkeypatch.setattr(planner, "OpenAI", lambda **kw: SimpleNamespace(responses=SimpleNamespace(parse=parse)))
     assert planner.plan_query("how do robots learn?") == plan
+
+
+@pytest.mark.parametrize("term", ["c++", "c#", "f#", "c", "node.js", "scikit-learn"])
+def test_technical_terms(term):
+    assert planner.searches(planner.plan_query(term))[0][0] == f'all:"{term}"'

@@ -69,3 +69,12 @@ def test_clarification(api, monkeypatch):
     result = client.post("/api/v1/ranking", json={"query": "ir"}).json()
     assert result["mode"] == "skipped" and result["clarification"]
     parse.assert_not_called()
+
+
+def test_broken_model(monkeypatch):
+    from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf
+
+    client = TestClient(main.app)
+    monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="rag", papers=papers(1)))
+    monkeypatch.setattr(ranking.encoder, "load", MagicMock(side_effect=InvalidProtobuf("bad weights")))
+    assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 503
