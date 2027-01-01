@@ -20,7 +20,10 @@ app = FastAPI(title="Ohara")
 def health():
     try:
         with db.engine.connect() as connection:
-            connection.exec_driver_sql("SELECT id, query, result, fetched_at FROM landscapes, retrievals LIMIT 0")
+            connection.exec_driver_sql("SELECT id FROM landscapes LIMIT 0")
+            connection.exec_driver_sql("SELECT query, result, fetched_at FROM retrievals LIMIT 0")
+            connection.exec_driver_sql("SELECT key, result FROM model_cache LIMIT 0")
+            connection.exec_driver_sql("SELECT search_id, cost_nano_usd FROM api_usage LIMIT 0")
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Database unavailable") from exc
     return {"status": "ok"}

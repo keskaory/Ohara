@@ -15,6 +15,8 @@ def test_health_requires_migrations(tmp_path, monkeypatch):
     config = Config(str(db.ROOT / "alembic.ini"))
     command.upgrade(config, "001")
     assert client.get(url).status_code == 503
+    command.upgrade(config, "002")
+    assert client.get(url).status_code == 503
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     assert client.get(url).json() == {"status": "ok"}

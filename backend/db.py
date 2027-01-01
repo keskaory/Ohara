@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 from pathlib import Path
 from threading import Lock
@@ -20,3 +22,17 @@ _guard = Lock()
 def key_lock(key):
     with _guard:
         return _locks.setdefault(key, Lock())
+
+
+def model_key(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+def cached_model(key):
+    with engine.connect() as conn:
+        return conn.exec_driver_sql("SELECT result FROM model_cache WHERE key=?", (key,)).scalar()
+
+
+def save_model(key, result):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("INSERT OR REPLACE INTO model_cache VALUES (?, ?)", (key, result))

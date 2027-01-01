@@ -41,3 +41,27 @@ def test_small_pool(monkeypatch):
     assert ranking.shortlist([]) == []
     monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [-4, 4])
     assert [c.score for c in ranking.shortlist(ranking.semantic_order("rag", papers(2)))] == [4]
+
+
+def test_score_cache_identity(monkeypatch):
+    calls = []
+
+    def predict(topic, pool):
+        calls.append(topic)
+        return [3.5] * len(pool)
+
+    monkeypatch.setattr(ranking.encoder, "predict", predict)
+    pool = papers(2)
+    score = ranking.encoder.scores
+    assert score("rag", pool) == score("rag", pool)
+    assert len(calls) == 1
+    score("gnn", pool)
+    pool[0].version += 1
+    score("rag", pool)
+    pool[0].abstract = "updated"
+    score("rag", pool)
+    monkeypatch.setattr(ranking.encoder, "REVISION", "new")
+    score("rag", pool)
+    monkeypatch.setattr(ranking.encoder, "MAX_LENGTH", 256)
+    score("rag", pool)
+    assert len(calls) == 6

@@ -1,3 +1,4 @@
+import json
 from functools import cache, partial
 from itertools import batched
 from threading import Lock
@@ -7,7 +8,12 @@ import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 from tokenizers import Padding, Tokenizer, Truncation
 
+from backend import db
 from backend.retrieval import Paper
+
+REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+WEIGHTS = "onnx/model_quint8_avx2.onnx"
+MAX_LENGTH = 512
 
 lock = Lock()
 
@@ -17,15 +23,15 @@ def load():
     download = partial(
         hf_hub_download,
         "cross-encoder/ms-marco-MiniLM-L6-v2",
-        revision="233902d25c440f23af6f7d6e94d2946bac0bee0a",
+        revision=REVISION,
         token=False,
     )
     tokenizer = Tokenizer.from_file(download("tokenizer.json"))
-    tokenizer.truncation = Truncation(512)
+    tokenizer.truncation = Truncation(MAX_LENGTH)
     tokenizer.padding = Padding()
     options = ort.SessionOptions()
     options.intra_op_num_threads = 4
-    session = ort.InferenceSession(download("onnx/model_quint8_avx2.onnx"), options)
+    session = ort.InferenceSession(download(WEIGHTS), options)
     return tokenizer.compile(), session
 
 
@@ -34,6 +40,20 @@ class EncoderError(RuntimeError):
 
 
 def scores(topic: str, papers: list[Paper]) -> list[float]:
+    # quantized scores depend on batch padding, so reuse only identical ordered pools.
+    key = db.model_key(
+        "minilm-v1", REVISION, WEIGHTS, MAX_LENGTH, topic,
+        [(p.arxiv_id, p.version, p.title, p.abstract) for p in papers],
+    )
+    with db.key_lock(key):
+        if cached := db.cached_model(key):
+            return json.loads(cached)
+        values = predict(topic, papers)
+        db.save_model(key, json.dumps(values, allow_nan=False))
+        return values
+
+
+def predict(topic, papers):
     # native runtime exceptions don't share a common base class.
     try:
         return _predict(topic, papers)

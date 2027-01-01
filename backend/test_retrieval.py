@@ -4,10 +4,8 @@ from threading import Event
 import arxiv
 import pytest
 import requests
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 from backend import db, main, retrieval
 
@@ -15,15 +13,10 @@ URL = "/api/v1/retrieval"
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    engine = create_engine(f"sqlite:///{tmp_path / 'library.db'}")
-    monkeypatch.setattr(db, "engine", engine)
-    command.upgrade(Config(str(db.ROOT / "alembic.ini")), "head")
+def api(monkeypatch):
     monkeypatch.setattr(retrieval.client, "delay_seconds", 0)
     monkeypatch.setattr(retrieval.client._session, "send", lambda *a, **kw: pytest.fail("network call"))
-    yield TestClient(main.app)
-    engine.dispose()
+    return TestClient(main.app)
 
 
 def paper(key):
