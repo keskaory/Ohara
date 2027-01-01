@@ -4,13 +4,13 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import budget, db, main, models, ranking, retrieval
+from backend import budget, db, landscape, main, models, ranking, retrieval
 from backend.analysis import LocalAnalysis, SentenceClaim, analyze
 from backend.benchmarks import local as benchmark
 from backend.budget import Budget
 from backend.retrieval import cache_key
 from backend.test_analysis import sample
-from backend.test_landscape import example, path
+from backend.test_landscape import example, path, records
 from backend.test_retrieval import paper
 from backend.test_ranking import papers
 
@@ -152,3 +152,18 @@ def test_drop_unsupported_claim_before_caching(local):
     with db.engine.connect() as connection:
         cached = connection.exec_driver_sql("select result from model_cache").scalar()
     assert "99%" not in cached
+
+
+def test_local_map_uses_original_method_keys(local):
+    rows = records()
+    for row in rows:
+        claim = row.analysis.claims[0].model_copy(update={"kind": "method"})
+        row.analysis.claims.append(claim)
+    tracker = Mock()
+    result = example([r.selection.paper.arxiv_id for r in rows])
+    result.overview[0].evidence = [r.evidence_ids[1] for r in rows[:2]]
+    tracker.parse.return_value = result
+    landscape.synthesize("rag", rows, tracker)
+    payload = loads(tracker.parse.call_args.kwargs["input"])
+    assert list(payload["claims"]) == [r.evidence_ids[1] for r in rows]
+    assert all(len(row.analysis.claims) == 2 for row in rows)

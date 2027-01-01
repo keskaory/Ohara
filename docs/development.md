@@ -2,6 +2,14 @@
 
 i'm using Python 3.13 and Node.js 24 with npm. open PowerShell in the repo root. run `.\setup.ps1` once, then `.\start.ps1` to start both servers. after that, you only need setup again when the dependencies change.
 
+i run [Ollama](https://ollama.com/) on this laptop. start it on the default port (11434) and pull gemma once.
+
+```powershell
+ollama pull gemma3:4b
+```
+
+i use gemma for every stage so the laptop doesn't have to swap models. to try qwen for the map, run `ollama pull qwen3:8b`, set `OHARA_OLLAMA_SYNTHESIS_MODEL=qwen3:8b` in `.env` and restart. the other switches are in `.env.example`. Ohara sends one request at a time to keep memory use down. arXiv still gets the search terms. if Ollama stops, Ohara won't switch to OpenAI.
+
 the [home page](http://127.0.0.1:3000) just checks that Next.js can reach SQLite through FastAPI. for now, i run searches from the [API docs](http://127.0.0.1:8000/docs).
 
 open `POST /api/v1/retrieval`, click **Try it out** and paste this in.
@@ -26,13 +34,13 @@ send the same request to `POST /api/v1/ranking`. you can do this without a key. 
 
 MiniLM scores each title and abstract against your topic. Ohara keeps up to 40 papers, saving room for surveys, earlier work, recent papers and work from other research areas. you get up to 20 back, each with a reason it made the list.
 
-- `score` is a raw model score. it isn't a probability. the local cutoff is 2.5.
+- `score` is a raw model score. it isn't a probability. the MiniLM cutoff is 2.5.
 - `no_results` means retrieval came back empty.
 - `insufficient_relevance` means Ohara found papers but none made the cut.
 
-## using OpenAI
+## switching to OpenAI
 
-copy `.env.example` to `.env`, set `OPENAI_API_KEY` and restart. this turns on paid calls for query planning and paper review. OpenAI gets your topic when planning a search. for a new review, it also gets the shortlisted titles, dates, IDs and abstracts.
+copy `.env.example` to `.env`, set `OHARA_PROVIDER=openai` and `OPENAI_API_KEY`, then restart. a key alone won't turn on billing. OpenAI gets your topic when planning a search. for a new review, it also gets the shortlisted titles, dates, IDs and abstracts.
 
 both stages default to `gpt-6-luna`. if you change `OHARA_PLANNER_MODEL` or `OHARA_CURATOR_MODEL`, add verified prices in `backend/budget.py` first. Ohara blocks calls it can't price.
 
@@ -50,19 +58,36 @@ anything below 60/100 for direct relevance drops out. Ohara picks from the rest 
 
 ## getting a research map
 
-once the key is set, send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. Ohara then reads up to 20 abstracts, five at a time. the request stays open until it finishes.
+send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. with Ollama, i have gemma review candidates in batches of five and analyze the top five abstracts. with OpenAI, Ohara analyzes up to 20 abstracts, five at a time. the request stays open until it finishes.
+
+the local map uses one method claim per paper, or the first supported claim when there's no method. i tried sending every claim and gemma kept returning citations that failed validation. the full notes stay in `records`. check those for results and limitations the map might miss.
 
 i'd start with the first paper in `reading_path.steps`. look up its `paper_id` in `records` under `selection.paper.arxiv_id`. each record has the original abstract, the selection reason and the analysis.
 
-if you want to check a finding, follow its evidence keys. for example, `2005.11401:2` means the second claim for paper `2005.11401`. the record lists `evidence_ids` in the same order as `analysis.claims`. each claim includes the exact quote. a missing claim type means the analysis didn't establish it. Ohara checks the quote and numbers, but you still need to read the passage to see if the interpretation holds.
+if you want to check a finding, follow its evidence keys. for example, `2005.11401:2` means the second claim for paper `2005.11401`. the record lists `evidence_ids` in the same order as `analysis.claims`. each claim includes the exact quote. on local runs, Ohara drops claims with missing sentence references or unsupported numbers. if none survive, it retries. Ohara checks the quote and numbers, but you still need to read the passage to see if the interpretation holds.
 
 with fewer than five usable papers you get summaries only. with five to nine, the map carries a limited coverage warning. if a stage fails, check `issues` and `failed_queries`. rerunning the search reuses validated analyses, including work from a partial run.
 
-`OHARA_ANALYST_MODEL` defaults to `gpt-6-luna`. `OHARA_SYNTHESIS_MODEL` and `OHARA_GUIDE_MODEL` default to `gpt-6.1-terra`. OpenAI receives titles and abstracts for extraction, then the extracted findings and learning notes for the map and reading path.
+for OpenAI, `OHARA_ANALYST_MODEL` defaults to `gpt-6-luna`. `OHARA_SYNTHESIS_MODEL` and `OHARA_GUIDE_MODEL` default to `gpt-6.1-terra`. OpenAI receives titles and abstracts for extraction, then the extracted findings and learning notes for the map and reading path.
+
+## why i'm using gemma
+
+i tried both models on the original RAG abstract. each returned five claims. gemma split the QA and text generation results into separate claims. qwen combined them under a quote that only covered QA. it also added a limitation the authors didn't mention.
+
+| model | first extraction | map with the shorter prompt |
+| --- | ---: | ---: |
+| gemma3:4b | 127.4s | 11.4s |
+| qwen3:8b | 110.9s | 197.3s |
+
+these timings are from the first version of the shorter prompt, before i added a reminder to keep ids out of prose. this is one run on a laptop with a 6 GB RTX 4050. the extraction times include loading each model. i timed the map separately with the first sentence from each of five RAG abstracts so both models got the same input. the original prompt timed out at five minutes on qwen and failed validation on gemma.
+
+gemma was already loaded for the shorter prompt. qwen had to load and took three tries to pass validation. both maps had two clusters. gemma mentioned transparency without citing the sentence about it. qwen described multimodal retrieval based on a sentence about rare facts. the checks catch broken references and unsupported numbers, but a valid reference can still point to the wrong sentence.
+
+to repeat it, install both models and run `.\\.venv\\Scripts\\python.exe -m backend.benchmarks.local`. it skips the model cache and always uses Ollama. it can fetch the reference papers from arXiv if they're missing locally. model load times vary, so i'd check the actual claims and citations before drawing conclusions from the times.
 
 ## what a search costs
 
-i set the default budget to $0.10 per API request. planning, ranking, analysis, synthesis and the reading path all share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget. the research response includes the search ID and an estimated cost in dollars.
+local searches cost $0 in API fees. for OpenAI, i set the default budget to $0.10 per API request. planning, ranking, analysis, synthesis and the reading path all share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget. the research response includes the search ID and an estimated cost in dollars.
 
 before each call, Ohara estimates input tokens from the size of the request and sets aside enough for the maximum output. it uses [standard short-context prices](https://developers.openai.com/api/docs/pricing/) without cached-input discounts. HTTP 402 usually means the next call won't fit or Ohara doesn't know the price.
 
@@ -99,7 +124,7 @@ i picked five papers per topic for `reference.csv` after seeing the results. it'
 - GNN only found three. the papers on graph convolution and graph attention never made it into the pool, so reranking couldn't bring them back.
 - across all three top-20 lists, retrieval order gave me 0 of the 15 reference papers. MiniLM alone got 4. saving spots for different kinds of work brought it to 6. local ranking took about 6–7 seconds per pool on my machine.
 
-add `--llm` to compare what the same curator picks from the first 40 retrieved papers and from the local shortlist. that can run up to six separately budgeted reviews. retries come out of those budgets. Ohara reuses compatible cached reviews.
+add `--llm` to compare what the same curator picks from the first 40 retrieved papers and from the local shortlist. this uses your selected provider. with OpenAI it can run up to six separately budgeted reviews. retries come out of those budgets. Ohara reuses compatible cached reviews.
 
 ## how many of the first 20 are actually relevant?
 
