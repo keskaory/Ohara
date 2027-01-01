@@ -56,15 +56,17 @@ i gave relevance the most weight because a good paper can still be a bad fit for
 
 anything below 60/100 for direct relevance drops out. Ohara picks from the rest based on the role each paper might play in a reading list. those roles are estimates.
 
+on local runs, i also check for repeated abstracts across batches. if two papers share at least 80% of their combined set of four-word phrases, Ohara keeps the higher-scoring one. i skip this check for abstracts with fewer than ten distinct phrases. two papers that describe the same idea in different words can still get through.
+
 ## getting a research map
 
-send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. with Ollama, i have gemma review candidates in batches of five and analyze the top five abstracts. with OpenAI, Ohara analyzes up to 20 abstracts, five at a time. the request stays open until it finishes.
+send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. with Ollama, i have gemma review candidates in batches of five and aim for five usable analyses. if a paper fails, Ohara can try up to two more from the shortlist. `selected` counts attempts. `records` holds the usable ones. with OpenAI, Ohara analyzes up to 20 abstracts, five at a time. the request stays open until it finishes.
 
-the local map uses one method claim per paper, or the first supported claim when there's no method. i tried sending every claim and gemma kept returning citations that failed validation. the full notes stay in `records`. check those for results and limitations the map might miss.
+i use one method claim per paper to group the local map. if there's no method, i use the first claim that passed the checks. a separate call compares the quoted results and limitations. a disagreement needs results from two papers. a reported gap needs an explicit limitation. if the comparison fails, you still get the map and a `comparison` entry in `issues`.
 
 i'd start with the first paper in `reading_path.steps`. look up its `paper_id` in `records` under `selection.paper.arxiv_id`. each record has the original abstract, the selection reason and the analysis.
 
-if you want to check a finding, follow its evidence keys. for example, `2005.11401:2` means the second claim for paper `2005.11401`. the record lists `evidence_ids` in the same order as `analysis.claims`. each claim includes the exact quote. on local runs, Ohara drops claims with missing sentence references or unsupported numbers. if none survive, it retries. Ohara checks the quote and numbers, but you still need to read the passage to see if the interpretation holds.
+if you want to check a finding, follow its evidence keys. for example, `2005.11401:2` means the second claim for paper `2005.11401`. the record lists `evidence_ids` in the same order as `analysis.claims`. each claim includes the exact quote. on local runs, Ohara drops claims with missing sentence references or unsupported numbers. if none survive, it retries. the checks also catch some mixed-up metrics and reversed comparisons. i still read the quote. a model can get every number right and miss the point.
 
 with fewer than five usable papers you get summaries only. with five to nine, the map carries a limited coverage warning. if a stage fails, check `issues` and `failed_queries`. rerunning the search reuses validated analyses, including work from a partial run.
 
@@ -83,7 +85,27 @@ these timings are from the first version of the shorter prompt, before i added a
 
 gemma was already loaded for the shorter prompt. qwen had to load and took three tries to pass validation. both maps had two clusters. gemma mentioned transparency without citing the sentence about it. qwen described multimodal retrieval based on a sentence about rare facts. the checks catch broken references and unsupported numbers, but a valid reference can still point to the wrong sentence.
 
-to repeat it, install both models and run `.\\.venv\\Scripts\\python.exe -m backend.benchmarks.local`. it skips the model cache and always uses Ollama. it can fetch the reference papers from arXiv if they're missing locally. model load times vary, so i'd check the actual claims and citations before drawing conclusions from the times.
+to repeat it, install both models and run `.\.venv\Scripts\python.exe -m backend.benchmarks.local`. it skips the model cache and always uses Ollama. it can fetch the reference papers from arXiv if they're missing locally. model load times vary, so i'd check the actual claims and citations before drawing conclusions from the times.
+
+## timing a local search
+
+run `.\.venv\Scripts\python.exe -m backend.benchmarks.pipeline` after setup and the first server start. this uses the same 150 papers per topic each time, fetching missing versions from arXiv. it runs MiniLM, ranking, extraction, the map, the reading path and the results comparison. it skips the model cache and forces Ollama even if you normally use OpenAI.
+
+add `--live` to refresh those three searches from arXiv instead. that updates the retrieval cache on successful searches. for both runs, `total_s` includes loading the papers and models. `model_load_s` is the load time Ollama reports. `validation_failures` counts rejected outputs, including retries that also failed. `errors` groups them by stage and reason. individual claims dropped from otherwise usable notes don't count.
+
+here’s one timed run per topic with gemma3:4b already loaded. all three searches returned five paper notes and a five-step reading path.
+
+| topic | total | model load | retries | rejected outputs | map |
+| --- | ---: | ---: | ---: | ---: | --- |
+| RAG | 192.26s | 0.13s | 2 | 3 | failed validation |
+| graph neural networks | 167.69s | 0.12s | 2 | 2 | 2 clusters |
+| diffusion policy | 179.30s | 0.13s | 1 | 1 | 3 clusters |
+
+the median was about three minutes, twice my 90-second target. RAG spent about 106 seconds just reviewing the shortlist. these times exclude a live arXiv search.
+
+gemma left a paper out of the RAG map three times. i changed the retry message to name the missing paper. the comparison step now tells gemma which quotes it can use for each type of finding.
+
+i reran just the map and comparison with the same five saved analyses. that took 12.15 seconds and returned two clusters. the comparison needed one retry. it found no supported disagreements or open questions. the five-step path was already saved. i kept the original RAG time above because this recheck skipped ranking and extraction.
 
 ## what a search costs
 
@@ -98,7 +120,7 @@ if you're checking a charge, look up the search ID in the local `api_usage` tabl
 
 the provider invoice has the final charge.
 
-changing the planning mode, model or planner version triggers a fresh search. even after a refresh, identical batches can reuse local scores. Ohara also reuses validated reviews when the topic, paper versions, content, order, model and prompt version match. bump the planner or curator version when you edit its prompt.
+changing the planning mode, model or planner version triggers a fresh search. even after a refresh, identical batches can reuse local scores. Ohara also reuses validated reviews when the topic, paper versions, content, order, model and prompt version match. bump the planner version when you change its prompt. the review cache already includes the full prompt and output schema.
 
 ## checks
 
