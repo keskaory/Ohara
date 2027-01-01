@@ -159,3 +159,20 @@ def test_local_outage_after_success(monkeypatch):
         research.build("rag", items, Budget())
     monkeypatch.setattr(research, "analyze", lambda p, b: sample() if p == items[0].paper else offline())
     assert len(research.build("rag", items, Budget()).records) == 1
+
+
+def test_failed_comparison_preserves_map(monkeypatch):
+    monkeypatch.delenv("OHARA_PROVIDER")
+    items = [r.selection for r in records()]
+    ids = [r.paper.arxiv_id for r in items]
+    monkeypatch.setattr(research, "analyze", lambda *_: sample())
+    monkeypatch.setattr(research, "synthesize", lambda *_: example(ids))
+    monkeypatch.setattr(research, "guide", lambda *_: path(ids))
+
+    def invalid(*_):
+        raise ValueError("unsupported comparison")
+
+    monkeypatch.setattr(research, "compare_findings", invalid)
+    result = research.build("rag", items, Budget())
+    assert result.status == "partial" and result.issues[0].stage == "comparison"
+    assert result.landscape == example(ids) and result.reading_path == path(ids)

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend import budget, db, landscape, main, models, ranking, retrieval
 from backend.analysis import LocalAnalysis, SentenceClaim, analyze
-from backend.benchmarks import local as benchmark
+from backend.benchmarks import local as benchmark, pipeline
 from backend.budget import Budget
 from backend.retrieval import cache_key
 from backend.test_analysis import sample
@@ -169,3 +169,37 @@ def test_local_map_uses_original_method_keys(local):
     payload = loads(tracker.parse.call_args.kwargs["input"])
     assert list(payload["claims"]) == [r.evidence_ids[1] for r in rows]
     assert all(len(row.analysis.claims) == 2 for row in rows)
+
+
+def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    monkeypatch.setattr(pipeline, "load_pool", lambda *_: Mock(papers=papers(5), failed_queries=0))
+
+    def research(request):
+        assert models.provider() == "ollama"
+        assert db.cached_model("ignored") is None
+        tracker = main.Budget()
+        assert len(main.retrieve(request.query, request.force_refresh, tracker).papers) == 5
+        tracker.stats["load_ns"] = 500_000_000
+        tracker.invalid_output("curator", retry=True)
+        tracker.invalid_output("curator", retry=False)
+        return main.research.Research(topic=request.query, search_id=tracker.id, status="partial")
+
+    monkeypatch.setattr(main, "research_topic", research)
+    pipeline.run()
+    reports = [loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["topic"] for r in reports] == ["rag", "gnn", "diffusion-policy"]
+    for report in reports:
+        assert report["model_load_s"] == 0.5
+        assert report["validation_failures"] == 2 and report["retries"] == 1
+    assert models.provider() == "openai"
+
+
+def test_live_benchmark_uses_search_route_and_refreshes(monkeypatch, capsys):
+    fetch = Mock(return_value=[])
+    monkeypatch.setattr(retrieval, "fetch", fetch)
+    monkeypatch.setattr(pipeline, "load_pool", Mock(side_effect=AssertionError("pinned pool")))
+    pipeline.run(live=True)
+    reports = [loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert fetch.call_count == 15
+    assert all(r["source"] == "live" and r["status"] == "no_results" for r in reports)

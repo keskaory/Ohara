@@ -86,6 +86,7 @@ def generate(budget: Budget, stage, model, prompt, payload, schema, tokens, vali
                 )
                 validate(result)
             except ValueError as exc:
+                budget.invalid_output(stage, retry=attempt < 2)
                 if attempt == 2:
                     raise
                 error = "invalid output schema" if isinstance(exc, ValidationError) else str(exc)

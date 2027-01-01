@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from threading import Lock
 from uuid import uuid4
@@ -23,10 +24,17 @@ class Budget:
         self.id = uuid4().hex
         self.spent = 0
         self.lock = Lock()
+        self.stats = Counter()
+
+    def invalid_output(self, stage, retry):
+        with self.lock:
+            self.stats[f"{stage}_invalid"] += 1
+            self.stats["retries"] += int(retry)
 
     def parse(self, stage, *, model, instructions, input, text_format, max_output_tokens):
         if models.provider() == "ollama":
-            return models.local_parse(model, instructions, input, text_format, max_output_tokens)
+            self.stats[f"{stage}_calls"] += 1
+            return models.local_parse(model, instructions, input, text_format, max_output_tokens, self.stats)
         if model not in RATES:
             raise BudgetError("No verified price for the selected model.")
         try:

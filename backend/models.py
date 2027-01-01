@@ -32,7 +32,7 @@ _lock = Lock()
 _URL = "http://127.0.0.1:11434/api"
 
 
-def local_parse(model, instructions, data, schema, tokens):
+def local_parse(model, instructions, data, schema, tokens, stats):
     with _lock, requests.Session() as session:
         session.trust_env = False
         try:
@@ -55,6 +55,7 @@ def local_parse(model, instructions, data, schema, tokens):
             response.raise_for_status()
             result = response.json()
             content = result["message"]["content"]
+            stats["load_ns"] += result.get("load_duration", 0)
         except requests.Timeout as exc:
             raise ModelError(f"Ollama timed out running {model}.") from exc
         except (requests.RequestException, KeyError, TypeError) as exc:
