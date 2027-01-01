@@ -1,0 +1,88 @@
+from unittest.mock import Mock
+
+import pytest
+
+from backend import landscape as ls
+from backend.budget import Budget
+from backend.curator import Recommendation
+from backend.test_analysis import sample
+from backend.test_ranking import papers
+
+
+def records(count=5):
+    return [
+        ls.Record(selection=Recommendation(paper=p, score=8, reason="match"), analysis=sample())
+        for p in papers(count)
+    ]
+
+
+def example(ids):
+    finding = ls.Finding(text="reported accuracy", basis="synthesis", evidence=[i + ":1" for i in ids[:2]])
+    cluster = ls.Cluster(
+        name="comparison", central_question="how accurate?", description=finding,
+        paper_ids=ids, representative=ids[0],
+    )
+    link = ls.Link(source=ids[0], target=ids[1], relation="alternative", explanation=finding)
+    return ls.Landscape(
+        overview=[finding], clusters=[cluster], inferred_links=[link], tensions=[], open_problems=[]
+    )
+
+
+def path(ids):
+    return ls.Roadmap(steps=[
+        ls.Step(paper_id=key, objective="compare", why_next="builds on earlier material",
+                requires=ids[max(0, i-1):i])
+        for i, key in enumerate(ids[:5])
+    ])
+
+
+@pytest.fixture
+def ids():
+    return [p.arxiv_id for p in papers(5)]
+
+
+def test_reuse_validated_outputs(ids):
+    budget = Mock(spec=Budget)
+    budget.parse.side_effect = [example(ids), path(ids)]
+    for _ in range(2):
+        assert ls.synthesize("topic", records(), budget) == example(ids)
+        assert ls.guide("topic", records(), budget) == path(ids)
+    assert budget.parse.call_count == 2
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "invented", "duplicate", "foreign", "self", "endpoint", "number", "tension",
+])
+def test_reject_invalid_landscape(ids, fault):
+    result = example(ids)
+    cluster = result.clusters[0]
+    link = result.inferred_links[0]
+    if fault == "missing":
+        cluster.paper_ids.pop()
+    if fault == "invented":
+        result.overview[0].evidence.append("made-up:1")
+    if fault == "duplicate":
+        cluster.paper_ids.append(ids[0])
+    if fault == "foreign":
+        cluster.representative = "unknown"
+    if fault == "self":
+        link.source = link.target
+    if fault == "endpoint":
+        link.target = ids[3]
+    if fault == "number":
+        result.overview[0].text = "accuracy was 96%"
+    if fault == "tension":
+        result.tensions.append(ls.Finding(text="tradeoff", basis="interpretation", evidence=[ids[0]+":1"]))
+    with pytest.raises(ValueError):
+        ls.validate_landscape(result, set(ids), ls.evidence_index(records()))
+
+
+@pytest.mark.parametrize("fault", ["cycle", "unknown", "duplicate"])
+def test_reading_dependencies(ids, fault):
+    result = path(ids)
+    if fault == "cycle":
+        result.steps[0].requires = [ids[2]]
+    else:
+        result.steps[0].paper_id = "unknown" if fault == "unknown" else ids[-1]
+    with pytest.raises(ValueError):
+        ls.validate_roadmap(result, set(ids))
