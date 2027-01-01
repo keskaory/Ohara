@@ -10,7 +10,7 @@ from backend.benchmarks import local as benchmark, pipeline
 from backend.budget import Budget
 from backend.retrieval import cache_key
 from backend.test_analysis import sample
-from backend.test_landscape import example, path, records
+from backend.test_landscape import path, records
 from backend.test_retrieval import paper
 from backend.test_ranking import papers
 
@@ -74,6 +74,15 @@ def test_provider_selection_is_explicit_and_scopes_cache(local, monkeypatch):
         models.enabled()
 
 
+def local_map():
+    return landscape.LocalMap(
+        overview="overview", sources=["A", "B"],
+        clusters=[landscape.LocalCluster(name="group", central_question="what works?",
+                                         description="shared approach", papers=list("ABCDE"))],
+        links=[landscape.LocalLink(source="B", target="A", relation="alternative", explanation="other method")],
+    )
+
+
 def test_local_search_without_key(local, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY")
     items = [paper(f"2001.{n:05}v1") for n in range(7)]
@@ -102,8 +111,8 @@ def test_local_search_without_key(local, monkeypatch):
             output = dumps({"tensions": [], "open_problems": []})
         else:
             assert json["model"] == "qwen3:8b"
-            task = {"Landscape": example, "Roadmap": path}[schema]
-            output = task(list(payload["papers"])).model_dump_json()
+            result = local_map() if schema == "LocalMap" else path(list(payload["papers"]))
+            output = result.model_dump_json()
         return Mock(json=lambda: {"done": True, "message": {"content": output}})
 
     local.post.side_effect = chat
@@ -162,12 +171,12 @@ def test_local_map_uses_original_method_keys(local):
         claim = row.analysis.claims[0].model_copy(update={"kind": "method"})
         row.analysis.claims.append(claim)
     tracker = Mock()
-    result = example([r.selection.paper.arxiv_id for r in rows])
-    result.overview[0].evidence = [r.evidence_ids[1] for r in rows[:2]]
-    tracker.parse.return_value = result
-    landscape.synthesize("rag", rows, tracker)
-    payload = loads(tracker.parse.call_args.kwargs["input"])
-    assert list(payload["claims"]) == [r.evidence_ids[1] for r in rows]
+    tracker.parse.return_value = local_map()
+    output = landscape.synthesize("rag", rows, tracker)
+    assert output.clusters[0].description.evidence == [r.evidence_ids[1] for r in rows]
+    link = output.inferred_links[0]
+    assert link.explanation.evidence == [rows[1].evidence_ids[1], rows[0].evidence_ids[1]]
+    assert link.explanation.basis == "interpretation"
     assert all(len(row.analysis.claims) == 2 for row in rows)
 
 
@@ -203,3 +212,18 @@ def test_live_benchmark_uses_search_route_and_refreshes(monkeypatch, capsys):
     reports = [loads(line) for line in capsys.readouterr().out.splitlines()]
     assert fetch.call_count == 15
     assert all(r["source"] == "live" and r["status"] == "no_results" for r in reports)
+
+
+@pytest.mark.parametrize("fault", ["missing", "self_link", "one_source"])
+def test_local_map_keeps_evidence_checks(local, fault):
+    bad = local_map()
+    if fault == "missing":
+        bad.clusters[0].papers.pop()
+    if fault == "self_link":
+        bad.links[0].source = bad.links[0].target
+    if fault == "one_source":
+        bad.sources = ["A", "A"]
+    tracker = Mock(spec=Budget)
+    tracker.parse.side_effect = [bad, local_map()]
+    assert landscape.synthesize("rag", records(), tracker)
+    assert tracker.parse.call_count == 2

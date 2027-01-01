@@ -126,3 +126,10 @@ def test_comparison_only_uses_results_and_limitations(ids):
     gap.evidence = [ids[1]+":2"]
     with pytest.raises(ValueError):
         ls.compare_findings("different topic", rows, base, tracker)
+
+
+def test_inverted_map_metric(ids):
+    result = example(ids)
+    result.overview[0].text = "error was 92%"
+    with pytest.raises(ValueError, match="metric"):
+        ls.validate_landscape(result, set(ids), ls.evidence_index(records()))

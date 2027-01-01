@@ -41,7 +41,10 @@ def check_numbers(summary, evidence):
 METRIC = re.compile(r"\b(?:accuracy|error|precision|recall|f1|auc|latency|throughput)\b", re.I)
 UP = re.compile(r"\b(?:higher|better|greater|increase[ds]?|improve[ds]?|outperforms?|rose)\b", re.I)
 DOWN = re.compile(r"\b(?:lower|worse|less|decrease[ds]?|reduce[ds]?|decline[ds]?|underperforms?|fell)\b", re.I)
-COMPARISON = re.compile(r"\b([\w-]+) (?:outperforms?|beats?|surpasses?) ([\w-]+)\b", re.I)
+COMPARISON = re.compile(
+    r"\b([\w-]+) ((?:(?:did|does|do) not )?)(?:outperforms?|beats?|surpasses?) ([\w-]+)\b", re.I
+)
+TOP_K = re.compile(r"\btop[- ]?(\d+)\b", re.I)
 
 
 def check_claim(summary, quote):
@@ -53,9 +56,14 @@ def check_claim(summary, quote):
     for direction, opposite in ((UP, DOWN), (DOWN, UP)):
         if direction.search(summary) and opposite.search(quote) and not direction.search(quote):
             raise ValueError("comparison direction differs from the quote")
-    pairs = set(COMPARISON.findall(quote.lower()))
-    if any((b, a) in pairs and a != b for a, b in COMPARISON.findall(summary.lower())):
-        raise ValueError("comparison reverses the cited models")
+    if not set(TOP_K.findall(summary)) <= set(TOP_K.findall(quote)):
+        raise ValueError("top-k metric differs from the quote")
+    pairs = {(a, bool(negated), b) for a, negated, b in COMPARISON.findall(quote.lower())}
+    for a, negated, b in COMPARISON.findall(summary.lower()):
+        if (a, bool(negated), b) in pairs:
+            continue
+        if (b, bool(negated), a) in pairs or (a, not negated, b) in pairs:
+            raise ValueError("comparison contradicts the cited models")
 
 
 def validate_analysis(result: Analysis, paper: Paper):
@@ -69,13 +77,17 @@ def validate_analysis(result: Analysis, paper: Paper):
 
 def generate(budget: Budget, stage, model, prompt, payload, schema, tokens, validate):
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    key = db.model_key("evidence-v2", models.provider(), stage, model, prompt, data, schema.model_json_schema())
+    key = db.model_key(models.provider(), stage, model, prompt, data, schema.model_json_schema())
     with db.key_lock(key):
         cached = db.cached_model(key)
         if cached:
-            result = schema.model_validate_json(cached)
-            validate(result)
-            return result
+            try:
+                result = schema.model_validate_json(cached)
+                validate(result)
+                return result
+            except ValueError:
+                # an older cached answer may no longer meet the evidence checks.
+                pass
 
         instructions = prompt
         for attempt in range(3):

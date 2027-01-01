@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from backend import db
 from backend.analysis import Analysis, Claim, LearningNotes, analyze, check_claim
 from backend.budget import Budget, BudgetError
 from backend.test_ranking import papers
@@ -50,8 +51,24 @@ def test_bad_quotes_are_never_saved():
     ("precision was 80%", "recall was 80%"),
     ("latency increased", "latency fell"),
     ("B outperforms A", "A beats B"),
+    ("A beats B", "A does not outperform B"),
+    ("Top1 improved by 5%", "Top5 improved by 5%"),
 ])
 def test_misleading_claims(summary, quote):
     with pytest.raises(ValueError):
         check_claim(summary, quote)
     check_claim(quote, quote)
+
+
+def test_invalid_cached_claim_is_replaced(monkeypatch):
+    paper = papers(1)[0]
+    paper.abstract = "accuracy was 92%"
+    invalid = sample()
+    invalid.claims[0].summary = "error was 92%"
+    tracker = Mock(spec=Budget)
+    tracker.parse.return_value = sample()
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "cached_model", lambda _: invalid.model_dump_json())
+        assert analyze(paper, tracker) == sample()
+    assert analyze(paper, tracker) == sample()
+    tracker.parse.assert_called_once()
