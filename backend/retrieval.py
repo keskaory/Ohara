@@ -25,6 +25,10 @@ def validate_feed(response, **kwargs):
     except (ElementTree.ParseError, ValueError) as exc:
         raise requests.RequestException("invalid arxiv feed") from exc
     entries = root.findall("{http://www.w3.org/2005/Atom}entry")
+    # the arxiv parser silently drops entries without ids or dates.
+    for entry in entries:
+        if any(not (entry.findtext("{*}" + field) or "").strip() for field in ("id", "updated", "published")):
+            raise requests.RequestException("incomplete arxiv entry")
     if root.tag != "{http://www.w3.org/2005/Atom}feed" or total < 0 or bool(total) != bool(entries):
         raise requests.RequestException("inconsistent arxiv feed")
 
@@ -102,12 +106,12 @@ def collect(plan: planner.Plan) -> Result:
         try:
             with lock:
                 items = fetch(expression, order)
-        except (arxiv.ArxivError, requests.RequestException):
+        except (arxiv.ArxivError, requests.RequestException, ValueError):
             result.failed_queries += 1
             continue
 
         papers = [p for item in items if (p := normalize(item))]
-        if items and not papers:
+        if len(papers) != len(items):
             result.failed_queries += 1
         for paper in papers:
             key = paper.arxiv_id

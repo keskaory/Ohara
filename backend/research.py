@@ -35,25 +35,38 @@ class Research(BaseModel):
 
 def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queries=0) -> Research:
     result = Research(topic=topic, search_id=budget.id, status="complete",
-                      selected=len(papers), failed_queries=failed_queries)
+                      failed_queries=failed_queries)
 
     def extract(selection):
         key = selection.paper.arxiv_id
         try:
             return Record(selection=selection, analysis=analyze(selection.paper, budget))
-        except (BudgetError, ValueError, OpenAIError) as exc:
+        except (BudgetError, ValueError, OpenAIError, models.ModelError) as exc:
             return issue("analyst", exc, key)
 
-    with ThreadPoolExecutor(max_workers=1 if models.provider() == "ollama" else 5) as pool:
-        for item in pool.map(extract, papers):
+    def collect(items):
+        for item in items:
+            result.selected += 1
             if isinstance(item, Issue):
                 result.issues.append(item)
             else:
                 result.records.append(item)
+            if local and len(result.records) == 5:
+                break
+
+    local = models.provider() == "ollama"
+    if local:
+        # two spare candidates for failed extractions, with no speculative gpu calls.
+        collect(map(extract, papers[:7]))
+    else:
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            collect(pool.map(extract, papers))
 
     if not result.records:
         if any(i.reason == "budget" for i in result.issues):
             raise BudgetError("Search budget exhausted during paper analysis.")
+        if local and any(i.reason == "provider" for i in result.issues):
+            raise models.ModelError("Could not analyze papers. Check Ollama and the analyst model.")
         raise ValueError("no validated analyses")
 
     if len(result.records) < 5:

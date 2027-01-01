@@ -127,7 +127,6 @@ def research_topic(request: Search) -> research.Research:
             estimated_cost_usd=budget.spent / 1_000_000_000,
         )
     try:
-        papers = ranking.papers[:5] if models.provider() == "ollama" else ranking.papers
-        return research.build(ranking.topic, papers, budget, ranking.failed_queries)
+        return research.build(ranking.topic, ranking.papers, budget, ranking.failed_queries)
     except (ValueError, OpenAIError) as exc:
         raise HTTPException(502, "Could not validate any paper analyses.") from exc

@@ -36,7 +36,7 @@ def test_validation(api):
 
 
 def test_versions_cache_and_expiry(api, monkeypatch):
-    items = [paper("cs/0401001v2"), paper("cs/0401001v10"), paper("cs/0401001v1"), paper("invalid")]
+    items = [paper("cs/0401001v2"), paper("cs/0401001v10"), paper("cs/0401001v1")]
     monkeypatch.setattr(retrieval, "fetch", lambda *_: items)
     response = api.post(URL, json={"query": " RAG "}).json()
     p, = response["papers"]
@@ -80,7 +80,8 @@ def test_candidate_mix(api, monkeypatch):
     assert {p["arxiv_id"][5] for p in papers} == set("12345")
 
 
-@pytest.mark.parametrize("body", [b"<html>maintenance</html>", b"<feed", b"<feed/>"])
+@pytest.mark.parametrize("body", [b"<html>maintenance</html>", b"<feed", b"<feed/>",
+    b'<feed xmlns="http://www.w3.org/2005/Atom"><totalResults>1</totalResults><entry/></feed>'])
 def test_bad_feed_preserves_complete_cache(api, monkeypatch, body):
     with monkeypatch.context() as patch:
         patch.setattr(retrieval, "fetch", lambda *_: [paper("2005.11401v1")])
@@ -134,3 +135,19 @@ def test_cached_read_during_search(api, monkeypatch):
         finally:
             release.set()
         assert not first.result().cached and second.result().cached
+
+
+def test_mixed_refresh_keeps_previous_cache(api, monkeypatch):
+    items = [paper("2005.11401v3")]
+    monkeypatch.setattr(retrieval, "fetch", lambda *_: items)
+    retrieval.retrieve("rag")
+    items[:] = [paper("2005.11401v1"), paper("invalid")]
+    refreshed = retrieval.retrieve("rag", refresh=True)
+    assert refreshed.failed_queries == 5 and refreshed.papers[0].version == 1
+    assert retrieval.retrieve("rag").papers[0].version == 3
+
+
+def test_bad_date_is_a_retrieval_failure(api, monkeypatch):
+    monkeypatch.setattr(retrieval, "fetch", lambda *_: retrieval.datetime.fromisoformat("bad-date"))
+    response = api.post(URL, json={"query": "rag"})
+    assert response.status_code == 503 and "arxiv" in response.json()["detail"].lower()

@@ -123,3 +123,38 @@ def test_no_budget(workflow, monkeypatch):
     run, calls = workflow
     assert run(10).status_code == 402
     assert not calls
+
+
+@pytest.mark.parametrize("failures,attempts,usable", [(1, 6, 5), (3, 7, 4), (4, 7, 3)])
+def test_local_backfill(monkeypatch, failures, attempts, usable):
+    monkeypatch.delenv("OHARA_PROVIDER")
+    items = records(10)
+    calls = []
+
+    def analyze(p, budget):
+        calls.append(p.arxiv_id)
+        if len(calls) <= failures:
+            raise research.models.ModelError("offline")
+        return sample()
+
+    monkeypatch.setattr(research, "analyze", analyze)
+    monkeypatch.setattr(research, "synthesize", lambda *_: example(calls[failures:]))
+    monkeypatch.setattr(research, "guide", lambda *_: path(calls[failures:]))
+    result = research.build("rag", [r.selection for r in items], Budget())
+    assert result.status == "partial" and result.issues[0].reason == "provider"
+    assert len(calls) == result.selected == attempts
+    assert len(result.records) == usable and bool(result.landscape) == (usable == 5)
+
+
+def test_local_outage_after_success(monkeypatch):
+    monkeypatch.delenv("OHARA_PROVIDER")
+    items = [r.selection for r in records()]
+
+    def offline(*_):
+        raise research.models.ModelError("offline")
+
+    monkeypatch.setattr(research, "analyze", offline)
+    with pytest.raises(research.models.ModelError):
+        research.build("rag", items, Budget())
+    monkeypatch.setattr(research, "analyze", lambda p, b: sample() if p == items[0].paper else offline())
+    assert len(research.build("rag", items, Budget()).records) == 1
