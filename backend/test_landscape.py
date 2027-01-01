@@ -86,3 +86,14 @@ def test_reading_dependencies(ids, fault):
         result.steps[0].paper_id = "unknown" if fault == "unknown" else ids[-1]
     with pytest.raises(ValueError):
         ls.validate_roadmap(result, set(ids))
+
+
+def test_reported_gap_requires_explicit_limitation(ids):
+    result = example(ids)
+    gap = ls.Finding(text="unresolved", basis="reported", evidence=[ids[0] + ":1"])
+    result.open_problems.append(gap)
+    evidence = ls.evidence_index(records())
+    with pytest.raises(ValueError, match="limitation"):
+        ls.validate_landscape(result, set(ids), evidence)
+    gap.basis = "hypothesis"
+    ls.validate_landscape(result, set(ids), evidence)

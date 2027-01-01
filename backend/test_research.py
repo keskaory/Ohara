@@ -84,6 +84,9 @@ def test_end_to_end(workflow, count, status):
     data = response.json()
     assert data["status"] == status and len(data["records"]) == count
     assert bool(data["landscape"]) == bool(data["reading_path"]) == (count >= 5)
+    if count >= 5:
+        keys = {key for row in data["records"] for key in row["evidence_ids"]}
+        assert set(data["landscape"]["overview"][0]["evidence"]) <= keys
     assert calls["Analysis"] == count
     with db.engine.connect() as conn:
         rows = conn.exec_driver_sql("SELECT DISTINCT search_id FROM api_usage").all()

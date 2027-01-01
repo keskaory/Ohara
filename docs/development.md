@@ -48,9 +48,21 @@ i gave relevance the most weight because a good paper can still be a bad fit for
 
 anything below 60/100 for direct relevance drops out. Ohara picks from the rest based on the role each paper might play in a reading list. those roles are estimates.
 
+## getting a research map
+
+once the key is set, send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. Ohara then reads up to 20 abstracts, five at a time. the request stays open until it finishes.
+
+i'd start with the first paper in `reading_path.steps`. look up its `paper_id` in `records` under `selection.paper.arxiv_id`. each record has the original abstract, the selection reason and the analysis.
+
+if you want to check a finding, follow its evidence keys. for example, `2005.11401:2` means the second claim for paper `2005.11401`. the record lists `evidence_ids` in the same order as `analysis.claims`. each claim includes the exact quote. a missing claim type means the analysis didn't establish it. Ohara checks the quote and numbers, but you still need to read the passage to see if the interpretation holds.
+
+with fewer than five usable papers you get summaries only. with five to nine, the map carries a limited coverage warning. if a stage fails, check `issues` and `failed_queries`. rerunning the search reuses validated analyses, including work from a partial run.
+
+`OHARA_ANALYST_MODEL` defaults to `gpt-6-luna`. `OHARA_SYNTHESIS_MODEL` and `OHARA_GUIDE_MODEL` default to `gpt-6.1-terra`. OpenAI receives titles and abstracts for extraction, then the extracted findings and learning notes for the map and reading path.
+
 ## what a search costs
 
-i set the default budget to $0.10 per API request. planning and ranking share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget.
+i set the default budget to $0.10 per API request. planning, ranking, analysis, synthesis and the reading path all share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget. the research response includes the search ID and an estimated cost in dollars.
 
 before each call, Ohara estimates input tokens from the size of the request and sets aside enough for the maximum output. it uses [standard short-context prices](https://developers.openai.com/api/docs/pricing/) without cached-input discounts. HTTP 402 usually means the next call won't fit or Ohara doesn't know the price.
 

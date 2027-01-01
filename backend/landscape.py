@@ -1,7 +1,7 @@
 import os
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from backend.analysis import Analysis, Text, check_numbers, generate
 from backend.budget import Budget
@@ -11,6 +11,11 @@ from backend.curator import Recommendation
 class Record(BaseModel):
     selection: Recommendation
     analysis: Analysis
+
+    @computed_field
+    @property
+    def evidence_ids(self) -> list[str]:
+        return [f"{self.selection.paper.arxiv_id}:{i}" for i in range(1, len(self.analysis.claims) + 1)]
 
 
 class Finding(BaseModel):
@@ -55,9 +60,9 @@ class Roadmap(BaseModel):
 
 def evidence_index(records):
     return {
-        f"{record.selection.paper.arxiv_id}:{i}": claim
+        key: claim
         for record in records
-        for i, claim in enumerate(record.analysis.claims, 1)
+        for key, claim in zip(record.evidence_ids, record.analysis.claims, strict=True)
     }
 
 
@@ -72,8 +77,12 @@ def validate_landscape(result: Landscape, ids: set[str], evidence):
             raise ValueError("synthesis requires two papers")
         return cited
 
-    for finding in result.overview + result.open_problems:
+    for finding in result.overview:
         sources(finding)
+    for finding in result.open_problems:
+        sources(finding)
+        if finding.basis == "reported" and not any(evidence[k].kind == "limitation" for k in finding.evidence):
+            raise ValueError("reported open problems require an explicit limitation, otherwise label a hypothesis")
     for finding in result.tensions:
         if len(sources(finding)) < 2:
             raise ValueError("a tension must cite different papers")
@@ -96,7 +105,7 @@ def validate_landscape(result: Landscape, ids: set[str], evidence):
         pair = (link.source, link.target, link.relation)
         if link.source == link.target or pair in seen:
             raise ValueError("remove duplicate or self links")
-        if not {link.source, link.target} <= sources(link.explanation):
+        if not {link.source, link.target} <= ids or not {link.source, link.target} <= sources(link.explanation):
             raise ValueError("link must cite both endpoints")
         seen.add(pair)
 
@@ -120,7 +129,7 @@ findings and recent directions. Group all papers by research question, typically
 Use distinct names, unique members per cluster, one representative and evidence from within each.
 Only infer links supported by both endpoints. Explain with evidence from both. No self links.
 Report tensions only for comparable work with different evidence from at least two papers.
-Distinguish author-reported limitations from inferred open problems. Use hypothesis for speculation,
+Reported open problems must cite a limitation claim. Use hypothesis for speculation,
 interpretation for inferred connections, synthesis for claims combining multiple papers and reported
 for direct findings. Leave unsupported lists empty. Keep all text concise. No inline citations or ids."""
 
