@@ -60,7 +60,7 @@ on local runs, i also check for repeated abstracts across batches. if two papers
 
 ## getting a research map
 
-send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. with Ollama, i have gemma review candidates in batches of five and aim for five usable analyses. if a paper fails, Ohara can try up to two more from the shortlist. `selected` counts attempts. `records` holds the usable ones. with OpenAI, Ohara analyzes up to 20 abstracts, five at a time. the request stays open until it finishes.
+send the same query to `POST /api/v1/research`. this runs retrieval and ranking first. by default, i have gemma review candidates in batches of five and aim for five usable analyses. if a paper fails, Ohara can try up to two more from the shortlist. `selected` counts attempts. `records` holds the usable ones. with OpenAI, Ohara analyzes up to 20 abstracts, five at a time. the request stays open until it finishes.
 
 i use one method claim per paper to group the local map. if there's no method, i use the first claim that passed the checks. a separate call compares the quoted results and limitations. a disagreement needs results from two papers. a reported gap needs an explicit limitation. if the comparison fails, you still get the map and a `comparison` entry in `issues`.
 
@@ -93,19 +93,41 @@ run `.\.venv\Scripts\python.exe -m backend.benchmarks.pipeline` after setup and 
 
 add `--live` to refresh those three searches from arXiv instead. that updates the retrieval cache on successful searches. for both runs, `total_s` includes loading the papers and models. `model_load_s` is the load time Ollama reports. `validation_failures` counts rejected outputs, including retries that also failed. `errors` groups them by stage and reason. individual claims dropped from otherwise usable notes don't count.
 
-here’s one timed run per topic with gemma3:4b already loaded. all three searches returned five paper notes and a five-step reading path.
+## local ranking speed
 
-| topic | total | model load | retries | rejected outputs | map |
-| --- | ---: | ---: | ---: | ---: | --- |
-| RAG | 192.26s | 0.13s | 2 | 3 | failed validation |
-| graph neural networks | 167.69s | 0.12s | 2 | 2 | 2 clusters |
-| diffusion policy | 179.30s | 0.13s | 1 | 1 | 3 clusters |
+i wanted to know how much of a search i was spending on picking five papers. i timed the same three sets of 150 abstracts with gemma3:4b already loaded. one run per topic per setting, no cached scores or model answers. this skips live arXiv latency.
 
-the median was about three minutes, twice my 90-second target. RAG spent about 106 seconds just reviewing the shortlist. these times exclude a live arXiv search.
+- `full` asks gemma to review up to 40 candidates in groups of five.
+- `light` keeps up to 12, including surveys and early work. gemma picks up to seven in one call and gives a short reason for each.
+- `minilm` takes up to seven by score, skipping near copies. gemma still reads the abstracts and builds the map.
 
-gemma left a paper out of the RAG map three times. i changed the retry message to name the missing paper. the comparison step now tells gemma which quotes it can use for each type of finding.
+all three aim for five papers and keep two spares. to repeat the comparison, run this in PowerShell.
 
-i reran just the map and comparison with the same five saved analyses. that took 12.15 seconds and returned two clusters. the comparison needed one retry. it found no supported disagreements or open questions. the five-step path was already saved. i kept the original RAG time above because this recheck skipped ranking and extraction.
+```powershell
+foreach ($mode in "full", "light", "minilm") {
+    .\.venv\Scripts\python.exe -m backend.benchmarks.pipeline --ranking $mode --output "data/runs/$mode"
+}
+```
+
+each folder gets the research responses and a metrics file per topic. use a new folder if you want to keep an earlier run.
+
+| ranking | RAG | GNN | diffusion policy | median | median ranking time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| full | 194.85s | 173.63s | 185.78s | 185.78s | 110.29s |
+| light | 122.55s | 89.71s | 80.88s | 89.71s | 15.34s |
+| minilm | 75.51s | 84.02s | 72.18s | 75.51s | 6.62s |
+
+i kept `full` as the default. to try a faster run, set `OHARA_LOCAL_RANKING=light` or `OHARA_LOCAL_RANKING=minilm` in `.env` and restart. this only affects local `/api/v1/research` searches. `/api/v1/ranking` still returns up to 20 papers. OpenAI keeps the full review.
+
+all nine searches returned five papers and a five-step path. the light RAG run missed a paper when grouping the map and failed validation three times. the other eight returned maps. i changed the second retry to start with the missing paper if gemma skips it twice. rerunning just the map on the five saved RAG notes passed in 28.53s. the table keeps the original search time.
+
+none of the three rankers put a paper from `reference.csv` in the final five on any topic. the lists are small and incomplete, but missing the original RAG paper is a real gap.
+
+all 208 quotes matched their abstracts. for a quick check, the assistant read one claim per paper against its exact quote. first result if available, otherwise first method, otherwise first claim. a quote had to support the main assertion and the comparison without needing another sentence. full passed 13 of 15, light 11 of 15 and MiniLM 11 of 15. one GNN claim said robustness improved when its quote only described the experiment. even the full maps sometimes mentioned papers their overview didn't cite.
+
+i also tried forcing each paper into one of two groups. all nine saved sets produced a map, but some descriptions referred to papers in the other group. i dropped that change.
+
+these checks overlap because some papers showed up more than once. it's a small sample. it doesn't establish a quality difference across topics or prove the faster options are equivalent.
 
 ## what a search costs
 
