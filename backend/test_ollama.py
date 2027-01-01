@@ -226,11 +226,13 @@ def test_local_map_keeps_evidence_checks(local, fault):
     if fault == "one_source":
         bad.sources = ["A", "A"]
     tracker = Mock(spec=Budget)
-    tracker.parse.side_effect = [bad, local_map()]
+    tracker.parse.side_effect = [bad, bad, local_map()]
     assert landscape.synthesize("rag", records(), tracker)
-    assert tracker.parse.call_count == 2
+    assert tracker.parse.call_count == 3
     if fault == "missing":
-        assert "missing paper letters E" in tracker.parse.call_args.kwargs["instructions"]
+        first, second = [call.kwargs["instructions"] for call in tracker.parse.call_args_list[1:]]
+        assert "missing paper letters E" in first and "list with E" not in first
+        assert "list with E" in second
 
 
 def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):

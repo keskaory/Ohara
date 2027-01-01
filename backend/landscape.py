@@ -187,13 +187,23 @@ def local_map(topic, records, budget):
         claim = evidence[keys[label]]
         papers[label] = [paper.title, claim.kind, claim.summary]
 
+    previous_missing = None
+
     def resolve(result):
+        nonlocal previous_missing
         assigned = {label for group in result.clusters for label in group.papers}
         missing = sorted(ids.keys() - assigned)
-        if missing:
+        if missing and missing != previous_missing:
+            previous_missing = missing
             raise ValueError(
                 f"missing paper letters {', '.join(missing)}. Include A, B, C, D and E in cluster "
                 "papers. Give an unmatched paper its own cluster if needed."
+            )
+        if missing:
+            raise ValueError(
+                f"missing paper letters {', '.join(missing)}. Start the first cluster's papers list "
+                f"with {missing[0]}. Include all five letters A, B, C, D and E across the clusters. "
+                "A paper may have a cluster of its own."
             )
 
         def finding(text, labels, basis="interpretation"):
