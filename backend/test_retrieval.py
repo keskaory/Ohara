@@ -101,7 +101,7 @@ def test_bad_feed_preserves_complete_cache(api, monkeypatch, body):
 
 def test_planner_cache_identity(api, monkeypatch):
     monkeypatch.setattr(retrieval, "fetch", lambda *_: [paper("2005.11401v1")])
-    monkeypatch.setattr(retrieval, "plan_query", lambda q: retrieval.planner.Plan(
+    monkeypatch.setattr(retrieval, "plan_query", lambda q, budget: retrieval.planner.Plan(
         topic=q, alternatives=[], clarification=None
     ))
     assert not retrieval.retrieve("rag").cached

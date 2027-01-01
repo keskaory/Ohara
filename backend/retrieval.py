@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from backend import db, planner
+from backend.budget import Budget
 from backend.planner import plan_query, searches
 
 
@@ -138,14 +139,14 @@ def cached_result(key: str) -> Result | None:
         return Result.model_validate_json(saved).model_copy(update={"cached": True})
 
 
-def retrieve(query: str, refresh: bool = False) -> Result:
+def retrieve(query: str, refresh: bool = False, budget: Budget | None = None) -> Result:
     key = cache_key(query)
     if not refresh and (saved := cached_result(key)):
         return saved
     with db.key_lock(key):
         if not refresh and (saved := cached_result(key)):
             return saved
-        result = collect(plan_query(query))
+        result = collect(plan_query(query, budget))
         if not result.failed_queries and not result.clarification:
             with db.engine.begin() as conn:
                 conn.execute(

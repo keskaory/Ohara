@@ -3,17 +3,24 @@ import re
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation, curate
 from backend import db, encoder
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
 app = FastAPI(title="Ohara")
+
+
+@app.exception_handler(BudgetError)
+async def budget_error(request: Request, exc: BudgetError):
+    return JSONResponse(status_code=402, content={"detail": str(exc)})
 
 
 @app.get("/api/v1/health")
@@ -36,11 +43,15 @@ class Search(BaseModel):
 
 @app.post("/api/v1/retrieval")
 def search(request: Search) -> Result:
+    return run_search(request, Budget())
+
+
+def run_search(request: Search, budget: Budget) -> Result:
     query = " ".join(request.query.casefold().split())
     if not re.search(r"[^\W_]", query):
         raise HTTPException(422, "Enter a research topic.")
     try:
-        return retrieve(query, request.force_refresh)
+        return retrieve(query, request.force_refresh, budget)
     except ConnectionError as exc:
         raise HTTPException(503, "Could not reach arXiv. Try again later.") from exc
     except (OpenAIError, ValueError) as exc:
@@ -62,7 +73,8 @@ class Ranking(BaseModel):
 
 @app.post("/api/v1/ranking")
 def rank(request: Search) -> Ranking:
-    result = search(request)
+    budget = Budget()
+    result = run_search(request, budget)
     started = perf_counter()
     try:
         candidates = shortlist(semantic_order(result.topic, result.papers))
@@ -72,7 +84,7 @@ def rank(request: Search) -> Ranking:
     mode = "local" if result.papers else "skipped"
     if candidates and os.getenv("OPENAI_API_KEY"):
         try:
-            papers = curate(result.topic, candidates)
+            papers = curate(result.topic, candidates, budget)
         except (OpenAIError, ValueError) as exc:
             raise HTTPException(502, "Could not validate the paper rankings.") from exc
         mode = "hybrid"

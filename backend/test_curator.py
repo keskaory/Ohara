@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import curator, main, ranking
+from backend import budget, curator, main, ranking
 from backend.retrieval import Result
 from backend.test_ranking import papers
 
@@ -15,7 +15,7 @@ def api(monkeypatch):
     monkeypatch.setattr(ranking.encoder, "scores", lambda *_: [8] * len(pool))
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
     client = MagicMock()
-    monkeypatch.setattr(curator, "OpenAI", lambda **kwargs: client)
+    monkeypatch.setattr(budget, "OpenAI", lambda **kwargs: client)
     parse = client.__enter__.return_value.responses.parse
     reviews = [
         curator.Review(
@@ -30,6 +30,8 @@ def api(monkeypatch):
         )
         for c in ranking.shortlist(ranking.semantic_order("rag", pool))
     ]
+    parse.return_value.status = "completed"
+    parse.return_value.usage = None
     parse.return_value.output_parsed = curator.Reviews(reviews=reviews)
     return TestClient(main.app), reviews, parse
 
@@ -88,3 +90,31 @@ def test_weak_matches_skip_paid_review(api, monkeypatch):
     parse.assert_not_called()
     monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="empty"))
     assert client.post("/api/v1/ranking", json={"query": "empty"}).json()["status"] == "no_results"
+
+
+@pytest.mark.parametrize("failure", ["missing", "incomplete", "empty"])
+def test_unusable_reviews_never_cached(api, failure):
+    client, _, parse = api
+    if failure == "missing":
+        parse.return_value.output_parsed.reviews.pop()
+    elif failure == "incomplete":
+        parse.return_value.status = "incomplete"
+    else:
+        parse.return_value.output_parsed = None
+    for _ in range(2):
+        assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 502
+    assert parse.call_count == 2
+
+
+def test_paid_cache_and_budget(api, monkeypatch):
+    client, _, parse = api
+    url = "/api/v1/ranking"
+    query = {"query": "rag"}
+    assert client.post(url, json=query).status_code == 200
+    monkeypatch.setenv("MAX_SEARCH_COST_USD", "0")
+    assert client.post(url, json=query).status_code == 200
+    pool = papers(45)
+    pool[0].version = 2
+    monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="rag", papers=pool))
+    assert client.post(url, json=query).status_code == 402
+    assert parse.call_count == 1

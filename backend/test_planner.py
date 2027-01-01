@@ -1,8 +1,8 @@
-from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
-from backend import planner
+from backend import budget, planner
 
 
 @pytest.fixture(autouse=True)
@@ -33,10 +33,12 @@ def test_llm_plan(monkeypatch):
     def parse(**kwargs):
         assert kwargs["text_format"] == planner.Plan
         assert kwargs["store"] is False
-        return SimpleNamespace(output_parsed=plan)
+        return MagicMock(status="completed", usage=None, output_parsed=plan)
 
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
-    monkeypatch.setattr(planner, "OpenAI", lambda **kw: SimpleNamespace(responses=SimpleNamespace(parse=parse)))
+    client = MagicMock()
+    client.__enter__.return_value.responses.parse = parse
+    monkeypatch.setattr(budget, "OpenAI", lambda **kw: client)
     assert planner.plan_query("how do robots learn?") == plan
 
 

@@ -16,7 +16,7 @@ Each search waits for up to five arXiv queries. The response includes up to 150 
 
 Ohara saves successful searches, including the query and abstracts, in `data/ohara.sqlite3`. After 24 hours, the next search checks arXiv again. Set `force_refresh` to `true` to check sooner. A partial refresh leaves the last complete result in place.
 
-By default, Ohara expands common terms locally. To have OpenAI plan searches and review shortlisted papers, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and restart. This sends the topic to OpenAI and can incur charges. Use `OHARA_PLANNER_MODEL` and `OHARA_CURATOR_MODEL` to pick models that support structured outputs.
+By default, Ohara expands common terms locally. To have OpenAI plan searches and review shortlisted papers, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and restart. This sends the topic to OpenAI and can incur charges. Both stages default to `gpt-6-luna`. If you change `OHARA_PLANNER_MODEL` or `OHARA_CURATOR_MODEL`, add verified prices in `backend/budget.py` first. Ohara blocks unpriced calls.
 
 ## Rank the results
 
@@ -24,12 +24,23 @@ Send the same request to `POST /api/v1/ranking`. The first run downloads [MiniLM
 
 Ohara scores each title and abstract against the topic. The shortlist keeps up to 40 papers and reserves space for surveys, earlier work, recent papers and other research areas. The endpoint returns up to 20 papers with selection reasons. The raw `score` isn't a probability. The local cutoff is 2.5. A search with papers below the cutoff returns `insufficient_relevance`. `no_results` means retrieval found nothing.
 
-With a key, each ranking request sends the shortlisted titles, dates, IDs and abstracts to OpenAI, even when retrieval was cached. The curator scores relevance, contribution, distinctiveness, educational value and emerging research coverage. Ohara weights those scores at 35%, 25%, 15%, 15% and 10%. Papers below 60/100 for direct relevance drop out. The remaining papers compete for slots by reading role. Roles are estimates.
+With a key, the first review sends the shortlisted titles, dates, IDs and abstracts to OpenAI. Ohara reuses validated reviews for the same topic, paper versions, content, order, model and prompt version. The curator scores relevance, contribution, distinctiveness, educational value and emerging research coverage. Ohara weights those scores at 35%, 25%, 15%, 15% and 10%. Papers below 60/100 for direct relevance drop out. The remaining papers compete for slots by reading role. Roles are estimates.
+
+## Spending and caches
+
+One API request gets a shared planning and ranking budget. Set `MAX_SEARCH_COST_USD` in `.env` to change the $0.10 default. Zero blocks new paid calls. A new search gets a new budget.
+
+Before each call, Ohara reserves the maximum output cost and estimates input conservatively from the serialized request size. It uses [standard short-context prices](https://developers.openai.com/api/docs/pricing/) without cached-input discounts. HTTP 402 means the next call wouldn't fit or the model price is unknown.
+
+The local `api_usage` table records each attempt under a search ID. Divide `cost_nano_usd` by one billion to get dollars. A reported row uses token counts from OpenAI. If the response never arrives, the full reservation stays marked unconfirmed and counts against the retry. Check provider invoices for final charges.
+
+`force_refresh` reruns retrieval. Changing planning mode, model or planner version also starts a fresh search. Unchanged batches can still reuse local scores and reviews. Bump the planner or curator version when editing prompts.
 
 ## Checks
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
+node --test frontend/health.test.mjs
 npm.cmd --prefix frontend run build
 ```
 
@@ -47,7 +58,7 @@ After starting Ohara once, run `.\.venv\Scripts\python.exe -m backend.benchmarks
 
 Across all three top-20 lists, the original retrieval order included 0 of the 15 reference papers. MiniLM alone found 4. Reserving spots for different kinds of work brought that to 6, including the original RAG paper. Local ranking took about 6–7 seconds per pool on my machine.
 
-Add `--llm` to compare the curator on the first 40 retrieved papers against the same curator on the local shortlist. This runs six paid reviews before any retries.
+Add `--llm` to compare the curator on the first 40 retrieved papers against the same curator on the local shortlist. This can run up to six separately budgeted reviews, plus retries within those budgets. Compatible cached reviews are reused.
 
 ## Relevance checks
 

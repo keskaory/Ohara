@@ -1,9 +1,9 @@
 import os
 import re
 
-from openai import OpenAI
 from pydantic import BaseModel, Field
 
+from backend.budget import Budget
 
 PLAN_VERSION = 2
 
@@ -38,14 +38,15 @@ AMBIGUOUS = {
 }
 
 
-def plan_query(query: str) -> Plan:
+def plan_query(query: str, budget: Budget | None = None) -> Plan:
     topic = re.sub(r"^(?:what (?:is|are)|how (?:do|does|can)|tell me about|explain) ", "", query)
     topic = topic.rstrip(" ?") or query
     if topic in AMBIGUOUS:
         return Plan(topic=topic, alternatives=[], clarification=AMBIGUOUS[topic])
 
     if model := planner_model():
-        response = OpenAI(timeout=15, max_retries=1).responses.parse(
+        return (budget or Budget()).parse(
+            "planner",
             model=model,
             instructions=(
                 "interpret the user's data science topic for arxiv. give a short canonical "
@@ -56,11 +57,8 @@ def plan_query(query: str) -> Plan:
             ),
             input=query,
             text_format=Plan,
-            store=False,
+            max_output_tokens=512,
         )
-        if response.output_parsed is None:
-            raise ValueError("missing search plan")
-        return response.output_parsed
 
     phrases = ALIASES.get(topic) or next((v for v in ALIASES.values() if v[0] == topic), None)
     if phrases:
