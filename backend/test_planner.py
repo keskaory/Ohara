@@ -19,12 +19,12 @@ def test_acronym():
 
 def test_question():
     plan = planner.plan_query("how do agents use memory?")
-    assert ('all:"agents" AND all:"memory"', "relevance") in planner.searches(plan)
+    assert ('(all:"agent" AND all:"memory")', "relevance", 25) in planner.searches(plan)
 
 
 def test_untrusted_input():
     queries = planner.searches(planner.plan_query('paper" OR cat:foo'))
-    assert all("cat:" not in q and '" OR cat' not in q for q, _ in queries)
+    assert all("cat:" not in q and '" OR cat' not in q for q, _, _ in queries)
 
 
 def test_llm_plan(monkeypatch):

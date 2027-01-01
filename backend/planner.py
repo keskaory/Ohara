@@ -12,11 +12,12 @@ class Plan(BaseModel):
 
 
 ALIASES = {
-    "rag": ("retrieval-augmented generation", "retrieval enhanced language models", "retrieval augmented generation"),
-    "gnn": ("graph neural networks", "graph convolutional networks", "message passing neural networks"),
+    "rag": ("retrieval-augmented generation", "retrieval enhanced language models"),
+    "gnn": ("graph neural networks", "graph convolutional networks"),
     "llm": ("large language models", "large language model"),
     "rl": ("reinforcement learning", "deep reinforcement learning"),
-    "diffusion policy": ("diffusion policy", "diffusion policies", "diffusion models for visuomotor learning"),
+    "diffusion policy": ("diffusion policy", "diffusion policies"),
+    "diffusion policy learning": ("diffusion policy", "diffusion models visuomotor"),
 }
 
 AMBIGUOUS = {
@@ -29,8 +30,10 @@ AMBIGUOUS = {
 
 
 def plan_query(query: str) -> Plan:
-    if query in AMBIGUOUS:
-        return Plan(topic=query, alternatives=[], clarification=AMBIGUOUS[query])
+    topic = re.sub(r"^(?:what (?:is|are)|how (?:do|does|can)|tell me about|explain) ", "", query)
+    topic = topic.rstrip(" ?") or query
+    if topic in AMBIGUOUS:
+        return Plan(topic=topic, alternatives=[], clarification=AMBIGUOUS[topic])
 
     if os.getenv("OPENAI_API_KEY"):
         response = OpenAI(timeout=15, max_retries=1).responses.parse(
@@ -50,16 +53,16 @@ def plan_query(query: str) -> Plan:
             raise ValueError("missing search plan")
         return response.output_parsed
 
-    topic = re.sub(r"^(?:what (?:is|are)|how (?:do|does|can)|tell me about|explain) ", "", query)
-    topic = topic.rstrip(" ?")
-    words = [w for w in topic.split() if w not in {"a", "an", "the", "in", "for", "to", "of", "use", "work"}]
     phrases = ALIASES.get(topic) or next((v for v in ALIASES.values() if v[0] == topic), None)
     if phrases:
         return Plan(topic=phrases[0], alternatives=list(phrases[1:]), clarification=None)
+    skip = {"a", "an", "the", "in", "for", "to", "of", "use", "work"}
+    singular = {"llms": "llm", "agents": "agent"}
+    words = [singular.get(w, w) for w in topic.split() if w not in skip]
     return Plan(topic=topic, alternatives=[" ".join(words[:5])], clarification=None)
 
 
-def searches(plan: Plan) -> list[tuple[str, str]]:
+def searches(plan: Plan) -> list[tuple[str, str, int]]:
     def terms(text):
         return re.findall(r"[\w]+(?:-[\w]+)*", text)[:16]
 
@@ -67,13 +70,17 @@ def searches(plan: Plan) -> list[tuple[str, str]]:
     if not words:
         raise ValueError("empty topic")
     primary = 'all:"' + " ".join(words) + '"'
-    queries = [(primary, "relevance")]
+    queries = [(primary, "relevance", 60)]
+    alternatives = []
     for phrase in plan.alternatives:
         tokens = terms(phrase)
         if tokens:
-            queries.append((" AND ".join(f'all:"{w}"' for w in tokens), "relevance"))
+            alternatives.append("(" + " AND ".join(f'all:"{w}"' for w in tokens) + ")")
+    if alternatives:
+        queries.append((" OR ".join(alternatives), "relevance", 25))
     queries.extend([
-        (primary, "submittedDate"),
-        (primary + ' AND (ti:"survey" OR ti:"review")', "relevance"),
+        (primary.replace("all:", "ti:"), "earliest", 15),
+        (primary, "submittedDate", 30),
+        (primary + ' AND (ti:"survey" OR ti:"review")', "relevance", 20),
     ])
-    return list(dict.fromkeys(queries))
+    return queries
