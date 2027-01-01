@@ -18,8 +18,7 @@ def provider():
 def model_for(stage):
     reasoning = stage in ("synthesis", "guide")
     if provider() == "ollama":
-        default = "qwen3:8b" if reasoning else "gemma3:4b"
-        return os.getenv(f"OHARA_OLLAMA_{stage.upper()}_MODEL", default)
+        return os.getenv(f"OHARA_OLLAMA_{stage.upper()}_MODEL", "gemma3:4b")
     default = "gpt-6.1-terra" if reasoning else "gpt-6-luna"
     return os.getenv(f"OHARA_{stage.upper()}_MODEL", default)
 
@@ -56,6 +55,8 @@ def local_parse(model, instructions, data, schema, tokens):
             response.raise_for_status()
             result = response.json()
             content = result["message"]["content"]
+        except requests.Timeout as exc:
+            raise ModelError(f"Ollama timed out running {model}.") from exc
         except (requests.RequestException, KeyError, TypeError) as exc:
             raise ModelError(f"Check Ollama on port 11434 and the local model {model}.") from exc
     if not result.get("done") or result.get("done_reason") == "length":

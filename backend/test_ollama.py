@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import budget, main, models, ranking, retrieval
+from backend import budget, db, main, models, ranking, retrieval
 from backend.analysis import LocalAnalysis, SentenceClaim, analyze
 from backend.benchmarks import local as benchmark
 from backend.budget import Budget
@@ -48,7 +48,7 @@ def test_default_model_retries_invalid_evidence_and_caches(local, monkeypatch):
     assert local.post.call_count == 3
     assert local.post.call_args.args[0] == "http://127.0.0.1:11434/api/chat"
     assert local.post.call_args.kwargs["json"]["model"] == "gemma3:4b"
-    assert models.model_for("synthesis") == models.model_for("guide") == "qwen3:8b"
+    assert models.model_for("synthesis") == models.model_for("guide") == "gemma3:4b"
     assert tracker.spent == 0
     monkeypatch.setenv("OHARA_OLLAMA_ANALYST_MODEL", "other")
     local.get.return_value.json.return_value = {"models": [{"name": "other"}]}
@@ -81,6 +81,8 @@ def test_local_search_without_key(local, monkeypatch):
         item.summary = "accuracy was 92%"
     monkeypatch.setattr(retrieval, "fetch", lambda *_: items)
     monkeypatch.setattr(ranking.encoder, "scores", lambda _, rows: [8] * len(rows))
+    monkeypatch.setenv("OHARA_OLLAMA_SYNTHESIS_MODEL", "qwen3:8b")
+    monkeypatch.setenv("OHARA_OLLAMA_GUIDE_MODEL", "qwen3:8b")
     local.get.return_value.json.return_value["models"].append({"name": "qwen3:8b"})
     batches = []
 
@@ -134,3 +136,19 @@ def test_benchmark_forces_local_and_bypasses_cache(monkeypatch):
     assert calls == [(stage, model) for model in ("qwen3:8b", "gemma3:4b")
                      for stage in ("analyst", "synthesis")]
     assert models.provider() == "openai"
+
+
+def test_drop_unsupported_claim_before_caching(local):
+    item = papers(1)[0]
+    item.abstract = "accuracy was 92%"
+    mixed = response()
+    payload = loads(mixed["message"]["content"])
+    payload["claims"].append({"kind": "metric", "summary": "accuracy was 99%", "sentence": 1})
+    mixed["message"]["content"] = dumps(payload)
+    local.post.return_value.json.return_value = mixed
+    for _ in range(2):
+        assert analyze(item, Budget()) == sample()
+    assert local.post.call_count == 1
+    with db.engine.connect() as connection:
+        cached = connection.exec_driver_sql("select result from model_cache").scalar()
+    assert "99%" not in cached
