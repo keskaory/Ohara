@@ -228,3 +228,5 @@ def test_local_map_keeps_evidence_checks(local, fault):
     tracker.parse.side_effect = [bad, local_map()]
     assert landscape.synthesize("rag", records(), tracker)
     assert tracker.parse.call_count == 2
+    if fault == "missing":
+        assert "missing paper letters E" in tracker.parse.call_args.kwargs["instructions"]

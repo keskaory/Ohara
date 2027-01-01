@@ -188,6 +188,14 @@ def local_map(topic, records, budget):
         papers[label] = [paper.title, claim.kind, claim.summary]
 
     def resolve(result):
+        assigned = {label for group in result.clusters for label in group.papers}
+        missing = sorted(ids.keys() - assigned)
+        if missing:
+            raise ValueError(
+                f"missing paper letters {', '.join(missing)}. Include A, B, C, D and E in cluster "
+                "papers. Give an unmatched paper its own cluster if needed."
+            )
+
         def finding(text, labels, basis="interpretation"):
             return Finding(text=text, basis=basis, evidence=[keys[k] for k in labels])
 
@@ -248,7 +256,11 @@ def compare_findings(topic, records, landscape, budget):
 
     def resolve(item, kind):
         if any(n not in keys or quotes[n][1] != kind for n in item.quotes):
-            raise ValueError(f"cite only existing {kind} quote numbers")
+            valid = [n for n, (_, category, _) in quotes.items() if category == kind]
+            raise ValueError(
+                f"only {valid} are {kind} quotes. Remove unsupported findings. "
+                "Use an empty tensions list when the results cover different tasks."
+            )
         return Finding(text=item.text, evidence=[keys[n] for n in item.quotes],
                        basis="synthesis" if kind == "result" else "reported")
 

@@ -127,7 +127,7 @@ def test_comparison_only_uses_results_and_limitations(ids):
     assert not base.tensions and '"method"' not in tracker.parse.call_args.kwargs["input"]
     for bad in [1, 0, 99]:
         gap.quotes = [bad]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="only .* are limitation quotes"):
             ls.compare_findings("different topic", rows, base, tracker)
     gap.quotes = [2]
     tension.quotes = [1, 1]
