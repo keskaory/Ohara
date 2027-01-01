@@ -4,8 +4,6 @@ import os
 from time import perf_counter
 from unittest.mock import patch
 
-import arxiv
-
 from backend import db
 from backend.analysis import Analysis, Claim, LearningNotes, analyze
 from backend.benchmarks.compare import load_pool
@@ -32,7 +30,7 @@ def fixture(paper):
 
 
 def compare():
-    pool = load_pool("rag", "rag", "retrieval-augmented generation", arxiv.Client())
+    pool = load_pool("rag", "rag", "retrieval-augmented generation")
     papers = {p.arxiv_id: p for p in pool.papers}
     records = [fixture(papers[key]) for key in IDS]
     for model in ("qwen3:8b", "gemma3:4b"):

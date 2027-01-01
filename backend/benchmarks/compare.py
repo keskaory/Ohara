@@ -8,7 +8,7 @@ import arxiv
 from backend import db
 from backend.curator import curate
 from backend.ranking import semantic_order, shortlist
-from backend.retrieval import Result, cache_key, normalize
+from backend.retrieval import Result, cache_key, client, normalize
 
 HERE = Path(__file__).parent
 QUERIES = {
@@ -18,7 +18,7 @@ QUERIES = {
 }
 
 
-def load_pool(name, query, topic, client):
+def load_pool(name, query, topic):
     ids = (HERE / f"{name}.txt").read_text().splitlines()
     with db.engine.connect() as connection:
         row = connection.exec_driver_sql(
@@ -65,6 +65,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--llm", action="store_true", help="also run the configured curator (paid with openai)")
     args = parser.parse_args()
-    client = arxiv.Client()
     for name, (query, topic) in QUERIES.items():
-        compare(name, load_pool(name, query, topic, client), args.llm)
+        compare(name, load_pool(name, query, topic), args.llm)

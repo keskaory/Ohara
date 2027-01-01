@@ -103,7 +103,7 @@ def test_unusable_reviews_never_cached(api, failure):
         parse.return_value.output_parsed = None
     for _ in range(2):
         assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 502
-    assert parse.call_count == 2
+    assert parse.call_count == 6
 
 
 def test_paid_cache_and_budget(api, monkeypatch):
@@ -118,3 +118,31 @@ def test_paid_cache_and_budget(api, monkeypatch):
     monkeypatch.setattr(main, "retrieve", lambda *_: Result(topic="rag", papers=pool))
     assert client.post(url, json=query).status_code == 402
     assert parse.call_count == 1
+
+
+def test_repair_curator_ids(api):
+    client, reviews, parse = api
+    good = parse.return_value
+    bad = MagicMock(status="completed", usage=None, output_parsed=curator.Reviews(reviews=reviews[:-1]))
+    parse.side_effect = [bad, good]
+    assert client.post("/api/v1/ranking", json={"query": "rag"}).status_code == 200
+    assert parse.call_count == 2
+    assert "missing" in parse.call_args.kwargs["instructions"]
+
+
+@pytest.mark.parametrize("position", [1, 5])
+def test_duplicate_abstract_across_batches(monkeypatch, position):
+    monkeypatch.delenv("OHARA_PROVIDER")
+    pool = papers(7)
+    pool[0].abstract = "we study how retrieval models use evidence to answer questions " * 2 + "across five datasets"
+    pool[position].abstract = pool[0].abstract.upper() + " today."
+    candidates = [ranking.Candidate(paper=p, score=9, reason="match") for p in pool]
+
+    def review(_, batch, budget):
+        return [curator.Review(arxiv_id=c.paper.arxiv_id, relevance=99 if c.paper == pool[0] else 80,
+                               contribution=70, distinctiveness=80, educational_value=80,
+                               emerging_coverage=70, role="method", reason="match") for c in batch]
+
+    monkeypatch.setattr(curator, "review_batch", review)
+    picks = curator.curate("rag", candidates)
+    assert [p.paper for p in picks] == [p for p in pool if p != pool[position]]
