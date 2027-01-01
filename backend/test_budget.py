@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import json
 from unittest.mock import MagicMock
 
@@ -98,3 +101,27 @@ def test_planner_and_curator_share_one_limit(monkeypatch):
     assert response.status_code == 402 and "curator" in response.json()["detail"]
     assert calls == ["Plan"]
     assert ledger() == [("reported", 2000, 500, 450000)]
+
+
+def test_parallel_calls_reserve_before_spending(sdk, monkeypatch):
+    _, parse = sdk
+    started, release = Event(), Event()
+    search = budget.Budget()
+    monkeypatch.setenv("MAX_SEARCH_COST_USD", "0.0009")
+
+    def wait(**kwargs):
+        started.set()
+        assert release.wait(5)
+        return parse.return_value
+
+    parse.side_effect = wait
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(plan_query, "rag", search)
+        try:
+            assert started.wait(2)
+            with pytest.raises(budget.BudgetError):
+                plan_query("gnn", search)
+        finally:
+            release.set()
+        first.result()
+    assert search.spent == 35000 and parse.call_count == 1

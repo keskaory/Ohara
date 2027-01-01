@@ -2,6 +2,7 @@ import json
 import os
 import time
 from decimal import Decimal, InvalidOperation
+from threading import Lock
 from uuid import uuid4
 
 from openai import APIConnectionError, APIStatusError, OpenAI
@@ -10,7 +11,7 @@ from sqlalchemy import text
 from backend import db
 
 # standard short-context rates in billionths of a dollar per token.
-RATES = {"gpt-6-luna": (100, 500)}
+RATES = {"gpt-6-luna": (100, 500), "gpt-6.1-terra": (1000, 5000)}
 
 
 class BudgetError(Exception):
@@ -21,6 +22,7 @@ class Budget:
     def __init__(self):
         self.id = uuid4().hex
         self.spent = 0
+        self.lock = Lock()
 
     def parse(self, stage, *, model, instructions, input, text_format, max_output_tokens):
         if model not in RATES:
@@ -39,16 +41,17 @@ class Budget:
             raise BudgetError("Input exceeds the supported short-context price tier.")
         incoming, outgoing = RATES[model]
         reserve = input_bound * incoming + max_output_tokens * outgoing
-        with OpenAI(timeout=60 if stage == "curator" else 15, max_retries=0) as client:
+        with OpenAI(timeout=15 if stage == "planner" else 90, max_retries=0) as client:
             for attempt in range(2):
-                if Decimal(self.spent + reserve).scaleb(-9) > limit:
-                    raise BudgetError("Search budget exhausted before " + stage + ".")
-                with db.engine.begin() as conn:
-                    row = conn.execute(text(
-                        "INSERT INTO api_usage (search_id, stage, model, status, cost_nano_usd) "
-                        "VALUES (:id, :stage, :model, 'unconfirmed', :cost)"
-                    ), dict(id=self.id, stage=stage, model=model, cost=reserve)).lastrowid
-                self.spent += reserve
+                with self.lock:
+                    if Decimal(self.spent + reserve).scaleb(-9) > limit:
+                        raise BudgetError("Search budget exhausted before " + stage + ".")
+                    with db.engine.begin() as conn:
+                        row = conn.execute(text(
+                            "INSERT INTO api_usage (search_id, stage, model, status, cost_nano_usd) "
+                            "VALUES (:id, :stage, :model, 'unconfirmed', :cost)"
+                        ), dict(id=self.id, stage=stage, model=model, cost=reserve)).lastrowid
+                    self.spent += reserve
                 try:
                     response = client.responses.parse(
                         model=model, instructions=instructions, input=input, text_format=text_format,
@@ -64,7 +67,8 @@ class Budget:
                 usage = response.usage
                 if usage is not None:
                     cost = usage.input_tokens * incoming + usage.output_tokens * outgoing
-                    self.spent += cost - reserve
+                    with self.lock:
+                        self.spent += cost - reserve
                     with db.engine.begin() as conn:
                         conn.exec_driver_sql(
                             "UPDATE api_usage SET input_tokens=?, output_tokens=?, cost_nano_usd=?, "
