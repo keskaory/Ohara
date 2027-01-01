@@ -230,3 +230,20 @@ def test_local_map_keeps_evidence_checks(local, fault):
     assert tracker.parse.call_count == 2
     if fault == "missing":
         assert "missing paper letters E" in tracker.parse.call_args.kwargs["instructions"]
+
+
+def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
+    items = records()
+    items[0].selection.paper.arxiv_id = "2005.11401"
+    pool = Mock(papers=papers(5), failed_queries=0)
+    monkeypatch.setattr(pipeline, "load_pool", lambda *_: pool)
+    monkeypatch.setattr(main, "run_ranking", lambda request, tracker: Mock(
+        papers=[row.selection for row in items], topic="rag", failed_queries=0, ranking_ms=1234,
+    ))
+    result = main.research.Research(topic="rag", search_id="test", status="partial", records=items)
+    monkeypatch.setattr(main.research, "build", lambda *_: result)
+    monkeypatch.setenv("OHARA_PROVIDER", "ollama")
+    report = pipeline.measure("rag", "rag", "rag", False, tmp_path)
+    assert report["references"] == 1 and report["ranking_s"] == 1.234
+    assert report["claims"] == 5 and report["ids"][0] == "2005.11401"
+    assert loads((tmp_path / "rag.json").read_text())["records"][0]["evidence_ids"] == ["2005.11401:1"]

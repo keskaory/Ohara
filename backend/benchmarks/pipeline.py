@@ -1,22 +1,30 @@
 """run the local research route against the three pinned arxiv pools."""
 
 import argparse
+import csv
 import json
 import os
+from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
 
 from fastapi import HTTPException
 
 from backend import db, main, models
-from backend.benchmarks.compare import QUERIES, load_pool
+from backend.benchmarks.compare import HERE, QUERIES, load_pool
 from backend.budget import Budget
 
 
-def measure(name, query, topic, live):
+def measure(name, query, topic, live, output=None):
     budget = Budget()
     report = {"topic": name, "source": "live" if live else "fixed"}
     retrieve = main.retrieve
+    rank = main.run_ranking
+
+    def timed_rank(request, tracker):
+        ranking = rank(request, tracker)
+        report["ranking_s"] = ranking.ranking_ms / 1000
+        return ranking
 
     def timed_retrieval(q, refresh, tracker):
         start = perf_counter()
@@ -29,7 +37,9 @@ def measure(name, query, topic, live):
             report["pool_s"] = round(perf_counter() - start, 2)
 
     start = perf_counter()
-    with patch.object(main, "retrieve", timed_retrieval), patch.object(main, "Budget", return_value=budget):
+    result = None
+    with (patch.object(main, "retrieve", timed_retrieval), patch.object(main, "run_ranking", timed_rank),
+          patch.object(main, "Budget", return_value=budget)):
         try:
             result = main.research_topic(main.Search(query=query, force_refresh=live))
             report.update(status=result.status, analyzed=len(result.records),
@@ -43,18 +53,29 @@ def measure(name, query, topic, live):
     report["validation_failures"] = budget.validation_errors.total()
     report["errors"] = budget.validation_errors
     report["retries"] = budget.stats["retries"]
+    if result is not None:
+        ids = [r.selection.paper.arxiv_id for r in result.records]
+        with (HERE / "reference.csv").open() as file:
+            refs = {r["arxiv_id"] for r in csv.DictReader(file) if r["topic"] == name}
+        report.update(ids=ids, references=len(refs.intersection(ids)),
+                      claims=sum(len(r.analysis.claims) for r in result.records))
+        if output:
+            output.mkdir(parents=True, exist_ok=True)
+            (output / f"{name}.json").write_text(result.model_dump_json(), encoding="utf-8")
     return {**report, **budget.stats}
 
 
-def run(live=False):
+def run(live=False, output=None):
     with patch.dict(os.environ, OHARA_PROVIDER="ollama"), patch.object(
         db, "cached_model", return_value=None
     ), patch.object(db, "save_model"):
         for name, (query, topic) in QUERIES.items():
-            print(json.dumps(measure(name, query, topic, live)), flush=True)
+            print(json.dumps(measure(name, query, topic, live, output)), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="refresh arxiv instead of using pinned papers")
-    run(parser.parse_args().live)
+    parser.add_argument("--output", type=Path, help="save research responses for evidence review")
+    args = parser.parse_args()
+    run(args.live, args.output)
