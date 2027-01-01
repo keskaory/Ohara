@@ -1,5 +1,6 @@
 import os
 import re
+from itertools import islice
 from time import perf_counter
 from typing import Literal
 
@@ -88,7 +89,8 @@ def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
         ranked = semantic_order(result.topic, result.papers)
         if strategy == "minilm":
             seen = []
-            candidates = [c for c in ranked if c.score >= MIN_SCORE and not redundant(c.paper.abstract, seen)][:7]
+            matches = (c for c in ranked if c.score >= MIN_SCORE and not redundant(c.paper.abstract, seen))
+            candidates = list(islice(matches, 7))
         else:
             candidates = shortlist(ranked, compact=strategy == "light")
     except encoder.EncoderError as exc:

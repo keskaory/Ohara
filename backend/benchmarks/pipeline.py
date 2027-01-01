@@ -71,7 +71,11 @@ def run(live=False, output=None, ranking="full"):
         db, "cached_model", return_value=None
     ), patch.object(db, "save_model"):
         for name, (query, topic) in QUERIES.items():
-            print(json.dumps(measure(name, query, topic, live, output)), flush=True)
+            report = measure(name, query, topic, live, output)
+            print(json.dumps(report), flush=True)
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                (output / f"{name}.metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

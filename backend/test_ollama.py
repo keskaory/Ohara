@@ -180,7 +180,7 @@ def test_local_map_uses_original_method_keys(local):
     assert all(len(row.analysis.claims) == 2 for row in rows)
 
 
-def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys):
+def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "unused")
     monkeypatch.setattr(pipeline, "load_pool", lambda *_: Mock(papers=papers(5), failed_queries=0))
 
@@ -195,10 +195,11 @@ def test_pipeline_benchmark_never_uses_paid_settings(monkeypatch, capsys):
         return main.research.Research(topic=request.query, search_id=tracker.id, status="partial")
 
     monkeypatch.setattr(main, "research_topic", research)
-    pipeline.run()
+    pipeline.run(output=tmp_path)
     reports = [loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [r["topic"] for r in reports] == ["rag", "gnn", "diffusion-policy"]
     for report in reports:
+        assert loads((tmp_path / (report["topic"] + ".metrics.json")).read_text()) == report
         assert report["model_load_s"] == 0.5
         assert report["errors"] == {"curator: missing id": 2}
         assert report["validation_failures"] == 2 and report["retries"] == 1
