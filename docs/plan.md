@@ -1,41 +1,47 @@
 # Ohara
 
-Every time I want to learn a new DS topic, I end up with dozens of papers and no clear starting point. I want to search once and see what to read first, why it matters, and how the papers fit together.
+every time i want to learn a new DS topic, i end up with dozens of papers open. half the time i'm still trying to figure out which one to read first.
 
-## What a search should do
+that's why i'm building Ohara. i want to search once, see how the papers fit together and have a good reason to start with one of them.
 
-Take a topic like diffusion policy learning. If a term has two plausible meanings, ask which one I meant.
+## say i search for diffusion policy learning
 
-1. Search arXiv with up to five variations. Aim for 150 papers across older work, surveys and recent papers. Merge duplicate arXiv IDs.
-2. Use a local cross-encoder to shortlist 40. Have the LLM pick up to 20 and explain each choice. Leave slots empty if the papers don't fit.
-3. Extract the problem, method, results and contribution from each abstract. Keep the supporting text. Show “Not reported” when the abstract leaves something out.
-4. Group the papers by research question. Explain where approaches disagree, which questions remain open and what to read first.
+if the topic could mean two different things, ask me which one i meant. otherwise, run these four steps in the background and show me the actual paper count as each one finishes.
 
-Show the actual counts as each step finishes. With fewer than five papers, show summaries only. With five to nine, flag limited coverage.
+1. search arXiv up to five different ways. aim for 150 papers, including surveys, earlier work and recent papers. merge duplicates by arXiv ID.
+2. use a local cross-encoder to narrow that down to 40. have the LLM pick up to 20 and tell me why each one made the cut. if only 12 fit, give me 12.
+3. pull the problem, method, results and contribution from each abstract. keep the text that backs each claim. if the abstract leaves something out, show “Not reported”.
+4. group papers by the question they're trying to answer. show me where the approaches disagree, what's still open and what to read first.
 
-## What I want to see
+if fewer than five papers make it through, just show the summaries. with five to nine, make it clear how little of the field the map covers.
 
-Open the overview with a short explanation and a starting paper. Keep the map, reading path, papers and research gaps one tab away. Selecting a paper should open its evidence beside the map without losing my place. Keep a keyboard-accessible list too.
+## what i want to see
 
-Label inferred links and hypotheses. Every factual claim needs a source I can open. An abstract can't tell me how influential a paper is or whether the whole field considers a problem unsolved.
+when i open a topic, i want a short explanation and one paper to start with. the map, reading path, papers and research gaps should each be one tab away.
 
-## Build order
+if i click a paper on the map, open the evidence next to it. i don't want to zoom back in and find my place every time i check a source. i should also be able to go through the papers in a list using the keyboard.
 
-1. Connect Next.js, FastAPI and SQLite.
-2. Retrieve papers and save a fixed set for ranking tests.
-3. Compare arXiv ranking, the cross-encoder, the LLM and both models together.
-4. Extract and synthesize findings. Check sources before publishing a map.
-5. Save jobs and progress in SQLite. Stream updates with SSE. On refresh, reuse unchanged analyses and keep the last good map if an update fails.
-6. Build the search, library and reading views.
-7. Add the interactive map with React Flow and D3.
-8. Test the full workflow before release.
+i want to click through to the source for every factual claim. if Ohara thinks two papers are related or spots a possible research gap, label that as an inference. a handful of abstracts can't tell me how influential a paper is or whether anyone's solved a problem since.
 
-Full PDFs, scheduled updates and other databases can wait.
+## build order
 
-## How I'll check it
+1. get Next.js, FastAPI and SQLite talking to each other.
+2. pull papers from arXiv and save a fixed set for testing.
+3. rank the same papers four ways. compare arXiv's order, the cross-encoder alone, the LLM alone and both models together.
+4. pull out the findings, compare them across papers and check the sources before showing the map.
+5. save jobs and progress in SQLite. stream updates with SSE. reuse analyses when papers haven't changed. if a refresh fails, keep the last good map.
+6. build the search, library and reading views.
+7. build the interactive map with React Flow and D3.
+8. test the whole flow before release.
 
-Use RAG, diffusion policy, graph neural networks, mechanistic interpretability, tabular deep learning, time series forecasting and causal inference during development. Hold out small language models, federated learning and agent memory for the final check.
+full PDFs, scheduled updates and other research databases can wait.
 
-Aim for 16 relevant papers out of 20. Review 50 analyses against their abstracts. At least 95% of factual claims should have direct support. Any invented reference or result blocks release.
+## how i'll know it's useful
 
-Track retries and cost per search. Target under $0.10 and a median under 90 seconds. Reopening a saved map should make zero paid calls. Ask a new reader to find their first paper within 30 seconds.
+give someone a topic they're new to. can they find their first paper in 30 seconds?
+
+for development, use RAG, diffusion policy, graph neural networks, mechanistic interpretability, tabular deep learning, time series forecasting and causal inference. keep small language models, federated learning and agent memory separate for evaluation.
+
+- aim for at least 16 relevant papers out of 20.
+- check 50 analyses against the abstracts. at least 95% of factual claims should have direct support. if Ohara makes up a paper or a result, it doesn't ship.
+- track retries and cost per search. aim for under $0.10 per search and a median time under 90 seconds. opening a map i've already saved should make zero paid calls.
