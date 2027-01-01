@@ -1,0 +1,16 @@
+topic,arxiv_id,focus
+rag,2005.11401,original architecture
+rag,2312.10997,survey
+rag,2309.15217,evaluation
+rag,2305.06983,active retrieval
+rag,2210.02928,multimodal retrieval
+diffusion-policy,2303.04137,visuomotor learning
+diffusion-policy,2208.06193,offline reinforcement learning
+diffusion-policy,2304.10573,actor critic
+diffusion-policy,2307.04726,generalization
+diffusion-policy,2310.07896,navigation
+gnn,1901.00596,survey
+gnn,1609.02907,graph convolution
+gnn,1710.10903,graph attention
+gnn,1906.04817,position aware networks
+gnn,1809.02709,edge features
