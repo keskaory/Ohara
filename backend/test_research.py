@@ -140,6 +140,7 @@ def test_local_backfill(monkeypatch, failures, attempts, usable):
     monkeypatch.setattr(research, "analyze", analyze)
     monkeypatch.setattr(research, "synthesize", lambda *_: example(calls[failures:]))
     monkeypatch.setattr(research, "guide", lambda *_: path(calls[failures:]))
+    monkeypatch.setattr(research, "compare_findings", lambda *args: args[2])
     result = research.build("rag", [r.selection for r in items], Budget())
     assert result.status == "partial" and result.issues[0].reason == "provider"
     assert len(calls) == result.selected == attempts

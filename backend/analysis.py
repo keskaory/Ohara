@@ -38,18 +38,38 @@ def check_numbers(summary, evidence):
         raise ValueError("a number is missing from the cited evidence")
 
 
+METRIC = re.compile(r"\b(?:accuracy|error|precision|recall|f1|auc|latency|throughput)\b", re.I)
+UP = re.compile(r"\b(?:higher|better|greater|increase[ds]?|improve[ds]?|outperforms?|rose)\b", re.I)
+DOWN = re.compile(r"\b(?:lower|worse|less|decrease[ds]?|reduce[ds]?|decline[ds]?|underperforms?|fell)\b", re.I)
+COMPARISON = re.compile(r"\b([\w-]+) (?:outperforms?|beats?|surpasses?) ([\w-]+)\b", re.I)
+
+
+def check_claim(summary, quote):
+    check_numbers(summary, quote)
+    # catch obvious contradictions. matching words alone cannot establish support.
+    metrics = set(METRIC.findall(quote.lower()))
+    if metrics and NUMBER.search(summary) and not set(METRIC.findall(summary.lower())) <= metrics:
+        raise ValueError("use the metric named in the cited sentence")
+    for direction, opposite in ((UP, DOWN), (DOWN, UP)):
+        if direction.search(summary) and opposite.search(quote) and not direction.search(quote):
+            raise ValueError("comparison direction differs from the quote")
+    pairs = set(COMPARISON.findall(quote.lower()))
+    if any((b, a) in pairs and a != b for a, b in COMPARISON.findall(summary.lower())):
+        raise ValueError("comparison reverses the cited models")
+
+
 def validate_analysis(result: Analysis, paper: Paper):
     if not result.claims:
         raise ValueError("no supported claims")
     for claim in result.claims:
         if claim.quote not in paper.abstract:
             raise ValueError(f"{claim.kind} quote must match the abstract exactly")
-        check_numbers(claim.summary, claim.quote)
+        check_claim(claim.summary, claim.quote)
 
 
 def generate(budget: Budget, stage, model, prompt, payload, schema, tokens, validate):
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    key = db.model_key(models.provider(), stage, model, prompt, data, schema.model_json_schema())
+    key = db.model_key("evidence-v2", models.provider(), stage, model, prompt, data, schema.model_json_schema())
     with db.key_lock(key):
         cached = db.cached_model(key)
         if cached:
@@ -105,7 +125,7 @@ def analyze(paper: Paper, budget: Budget) -> Analysis:
                 if c.sentence not in sentences:
                     continue
                 try:
-                    check_numbers(c.summary, sentences[c.sentence])
+                    check_claim(c.summary, sentences[c.sentence])
                 except ValueError:
                     continue
                 supported.append(c)

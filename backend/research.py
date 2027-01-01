@@ -8,11 +8,11 @@ from backend import models
 from backend.analysis import analyze
 from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation
-from backend.landscape import Landscape, Record, Roadmap, guide, synthesize
+from backend.landscape import Landscape, Record, Roadmap, compare_findings, guide, synthesize
 
 
 class Issue(BaseModel):
-    stage: Literal["analyst", "synthesis", "guide"]
+    stage: Literal["analyst", "synthesis", "comparison", "guide"]
     reason: Literal["budget", "provider", "validation"]
     paper_id: str | None = None
 
@@ -83,6 +83,11 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
                 setattr(result, field, task(topic, result.records, budget))
             except (BudgetError, ValueError, OpenAIError, models.ModelError) as exc:
                 result.issues.append(issue(stage, exc))
+        if local and result.landscape:
+            try:
+                result.landscape = compare_findings(topic, result.records, result.landscape, budget)
+            except (models.ModelError, ValueError) as exc:
+                result.issues.append(issue("comparison", exc))
 
     if result.issues or failed_queries:
         result.status = "partial"

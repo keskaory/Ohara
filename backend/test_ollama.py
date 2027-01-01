@@ -98,6 +98,8 @@ def test_local_search_without_key(local, monkeypatch):
             ]})
         elif schema == "LocalAnalysis":
             output = response()["message"]["content"]
+        elif schema == "Comparison":
+            output = dumps({"tensions": [], "open_problems": []})
         else:
             assert json["model"] == "qwen3:8b"
             task = {"Landscape": example, "Roadmap": path}[schema]
@@ -113,7 +115,7 @@ def test_local_search_without_key(local, monkeypatch):
         assert data["status"] == "limited" and len(data["records"]) == 5
         assert data["landscape"] and data["reading_path"] and data["estimated_cost_usd"] == 0
     assert batches == [5, 2]
-    assert local.post.call_count == 9
+    assert local.post.call_count == 10
 
 
 def test_benchmark_forces_local_and_bypasses_cache(monkeypatch):

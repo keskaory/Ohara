@@ -97,3 +97,32 @@ def test_reported_gap_requires_explicit_limitation(ids):
         ls.validate_landscape(result, set(ids), evidence)
     gap.basis = "hypothesis"
     ls.validate_landscape(result, set(ids), evidence)
+
+
+@pytest.mark.parametrize("field", ["name", "central_question", "link"])
+def test_unsupported_cluster_or_link(ids, field):
+    result = example(ids)
+    if field == "link":
+        result.inferred_links[0].explanation.basis = "reported"
+    else:
+        setattr(result.clusters[0], field, "why did accuracy rise 88%?")
+    with pytest.raises(ValueError):
+        ls.validate_landscape(result, set(ids), ls.evidence_index(records()))
+
+
+def test_comparison_only_uses_results_and_limitations(ids):
+    rows = records()
+    rows[0].analysis.claims.append(sample().claims[0].model_copy(
+        update={"kind": "limitation", "quote": "limited to this sample"}))
+    rows[1].analysis.claims.append(sample().claims[0].model_copy(update={"kind": "method"}))
+    gap = ls.Finding(text="limited sample", evidence=[ids[0]+":2"], basis="reported")
+    tension = ls.Finding(text="different results", evidence=[i+":1" for i in ids[:2]], basis="synthesis")
+    tracker = Mock()
+    tracker.parse.return_value = ls.Comparison(tensions=[tension], open_problems=[gap])
+    base = example(ids)
+    output = ls.compare_findings("rag", rows, base, tracker)
+    assert output.tensions == [tension] and output.open_problems == [gap]
+    assert not base.tensions and ids[1]+":2" not in tracker.parse.call_args.kwargs["input"]
+    gap.evidence = [ids[1]+":2"]
+    with pytest.raises(ValueError):
+        ls.compare_findings("different topic", rows, base, tracker)

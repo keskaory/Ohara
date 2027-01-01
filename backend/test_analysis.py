@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.analysis import Analysis, Claim, LearningNotes, analyze
+from backend.analysis import Analysis, Claim, LearningNotes, analyze, check_claim
 from backend.budget import Budget, BudgetError
 from backend.test_ranking import papers
 
@@ -43,3 +43,15 @@ def test_bad_quotes_are_never_saved():
     with pytest.raises(BudgetError):
         analyze(papers(1)[0], budget)
     assert budget.parse.call_count == 4
+
+
+@pytest.mark.parametrize("summary,quote", [
+    ("92% error", "accuracy was 92%"),
+    ("precision was 80%", "recall was 80%"),
+    ("latency increased", "latency fell"),
+    ("B outperforms A", "A beats B"),
+])
+def test_misleading_claims(summary, quote):
+    with pytest.raises(ValueError):
+        check_claim(summary, quote)
+    check_claim(quote, quote)
