@@ -1,12 +1,17 @@
+from json import dumps, loads
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from fastapi.testclient import TestClient
 
-from backend import budget, models
+from backend import budget, main, models, ranking, retrieval
 from backend.analysis import LocalAnalysis, SentenceClaim, analyze
+from backend.benchmarks import local as benchmark
 from backend.budget import Budget
 from backend.retrieval import cache_key
 from backend.test_analysis import sample
+from backend.test_landscape import example, path
+from backend.test_retrieval import paper
 from backend.test_ranking import papers
 
 
@@ -67,3 +72,65 @@ def test_provider_selection_is_explicit_and_scopes_cache(local, monkeypatch):
     monkeypatch.setenv("OHARA_PROVIDER", "typo")
     with pytest.raises(models.ModelError):
         models.enabled()
+
+
+def test_local_search_without_key(local, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    items = [paper(f"2001.{n:05}v1") for n in range(7)]
+    for item in items:
+        item.summary = "accuracy was 92%"
+    monkeypatch.setattr(retrieval, "fetch", lambda *_: items)
+    monkeypatch.setattr(ranking.encoder, "scores", lambda _, rows: [8] * len(rows))
+    local.get.return_value.json.return_value["models"].append({"name": "qwen3:8b"})
+    batches = []
+
+    def chat(url, *, json, **kwargs):
+        payload = loads(json["messages"][1]["content"])
+        schema = json["format"]["title"]
+        if schema == "Reviews":
+            batches.append(len(payload["papers"]))
+            output = dumps({"reviews": [
+                dict(arxiv_id=p["arxiv_id"], relevance=90, contribution=80, distinctiveness=80,
+                     educational_value=90, emerging_coverage=75, role="method", reason="useful")
+                for p in payload["papers"]
+            ]})
+        elif schema == "LocalAnalysis":
+            output = response()["message"]["content"]
+        else:
+            assert json["model"] == "qwen3:8b"
+            task = {"Landscape": example, "Roadmap": path}[schema]
+            output = task(list(payload["papers"])).model_dump_json()
+        return Mock(json=lambda: {"done": True, "message": {"content": output}})
+
+    local.post.side_effect = chat
+    client = TestClient(main.app)
+    for _ in range(2):
+        result = client.post("/api/v1/research", json={"query": "rag"})
+        assert result.status_code == 200, result.text
+        data = result.json()
+        assert data["status"] == "limited" and len(data["records"]) == 5
+        assert data["landscape"] and data["reading_path"] and data["estimated_cost_usd"] == 0
+    assert batches == [5, 2]
+    assert local.post.call_count == 9
+
+
+def test_benchmark_forces_local_and_bypasses_cache(monkeypatch):
+    pool = papers(5)
+    for item, key in zip(pool, benchmark.IDS, strict=True):
+        item.arxiv_id = key
+    monkeypatch.setattr(benchmark, "load_pool", lambda *_: Mock(papers=pool))
+    calls = []
+
+    def check(*args):
+        assert models.provider() == "ollama"
+        assert benchmark.db.cached_model("anything") is None
+        stage = "analyst" if len(args) == 2 else "synthesis"
+        calls.append((stage, models.model_for(stage)))
+        return sample()
+
+    monkeypatch.setattr(benchmark, "analyze", check)
+    monkeypatch.setattr(benchmark, "synthesize", check)
+    benchmark.run()
+    assert calls == [(stage, model) for model in ("qwen3:8b", "gemma3:4b")
+                     for stage in ("analyst", "synthesis")]
+    assert models.provider() == "openai"

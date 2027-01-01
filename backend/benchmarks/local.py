@@ -7,8 +7,8 @@ from unittest.mock import patch
 import arxiv
 
 from backend import db
-from backend.benchmarks.compare import load_pool
 from backend.analysis import Analysis, Claim, LearningNotes, analyze
+from backend.benchmarks.compare import load_pool
 from backend.budget import Budget
 from backend.curator import Recommendation
 from backend.landscape import Record, synthesize
@@ -31,7 +31,7 @@ def fixture(paper):
     )
 
 
-def run():
+def compare():
     pool = load_pool("rag", "rag", "retrieval-augmented generation", arxiv.Client())
     papers = {p.arxiv_id: p for p in pool.papers}
     records = [fixture(papers[key]) for key in IDS]
@@ -49,8 +49,12 @@ def run():
             print(model, stage, round(perf_counter() - start, 2), output, flush=True)
 
 
-if __name__ == "__main__":
+def run():
     with patch.dict(os.environ, OHARA_PROVIDER="ollama"), patch.object(
         db, "cached_model", return_value=None
     ), patch.object(db, "save_model"):
-        run()
+        compare()
+
+
+if __name__ == "__main__":
+    run()

@@ -63,7 +63,7 @@ def compare(name, result, llm):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--llm", action="store_true", help="also run paid curator calls")
+    parser.add_argument("--llm", action="store_true", help="also run the configured curator (paid with openai)")
     args = parser.parse_args()
     client = arxiv.Client()
     for name, (query, topic) in QUERIES.items():
