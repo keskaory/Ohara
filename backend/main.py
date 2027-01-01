@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation, curate
-from backend import db, encoder
+from backend import db, encoder, research
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
@@ -73,7 +73,10 @@ class Ranking(BaseModel):
 
 @app.post("/api/v1/ranking")
 def rank(request: Search) -> Ranking:
-    budget = Budget()
+    return run_ranking(request, Budget())
+
+
+def run_ranking(request: Search, budget: Budget) -> Ranking:
     result = run_search(request, budget)
     started = perf_counter()
     try:
@@ -105,3 +108,21 @@ def rank(request: Search) -> Ranking:
         ranking_ms=round((perf_counter() - started) * 1000),
         papers=papers,
     )
+
+
+@app.post("/api/v1/research")
+def research_topic(request: Search) -> research.Research:
+    if not os.getenv("OPENAI_API_KEY"):
+        raise HTTPException(503, "Set OPENAI_API_KEY in .env and restart Ohara to analyze papers.")
+    budget = Budget()
+    ranking = run_ranking(request, budget)
+    if not ranking.papers:
+        return research.Research(
+            topic=ranking.topic, search_id=budget.id, status=ranking.status,
+            clarification=ranking.clarification, failed_queries=ranking.failed_queries,
+            estimated_cost_usd=budget.spent / 1_000_000_000,
+        )
+    try:
+        return research.build(ranking.topic, ranking.papers, budget, ranking.failed_queries)
+    except (ValueError, OpenAIError) as exc:
+        raise HTTPException(502, "Could not validate any paper analyses.") from exc
