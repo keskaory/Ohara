@@ -4,6 +4,7 @@ from typing import Literal
 from openai import OpenAIError
 from pydantic import BaseModel
 
+from backend import models
 from backend.analysis import analyze
 from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation
@@ -43,7 +44,7 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
         except (BudgetError, ValueError, OpenAIError) as exc:
             return issue("analyst", exc, key)
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=1 if models.provider() == "ollama" else 5) as pool:
         for item in pool.map(extract, papers):
             if isinstance(item, Issue):
                 result.issues.append(item)
@@ -67,7 +68,7 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
         ]:
             try:
                 setattr(result, field, task(topic, result.records, budget))
-            except (BudgetError, ValueError, OpenAIError) as exc:
+            except (BudgetError, ValueError, OpenAIError, models.ModelError) as exc:
                 result.issues.append(issue(stage, exc))
 
     if result.issues or failed_queries:
@@ -80,6 +81,6 @@ def issue(stage, exc, paper_id=None):
     reason = "validation"
     if isinstance(exc, BudgetError):
         reason = "budget"
-    elif isinstance(exc, OpenAIError):
+    elif isinstance(exc, (OpenAIError, models.ModelError)):
         reason = "provider"
     return Issue(stage=stage, paper_id=paper_id, reason=reason)

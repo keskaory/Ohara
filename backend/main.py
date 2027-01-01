@@ -1,4 +1,3 @@
-import os
 import re
 from time import perf_counter
 from typing import Literal
@@ -11,11 +10,16 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation, curate
-from backend import db, encoder, research
+from backend import db, encoder, models, research
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
 app = FastAPI(title="Ohara")
+
+
+@app.exception_handler(models.ModelError)
+async def model_error(request: Request, exc: models.ModelError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(BudgetError)
@@ -85,7 +89,7 @@ def run_ranking(request: Search, budget: Budget) -> Ranking:
         raise HTTPException(503, "Could not load or run MiniLM.") from exc
 
     mode = "local" if result.papers else "skipped"
-    if candidates and os.getenv("OPENAI_API_KEY"):
+    if candidates and models.enabled():
         try:
             papers = curate(result.topic, candidates, budget)
         except (OpenAIError, ValueError) as exc:
@@ -112,7 +116,7 @@ def run_ranking(request: Search, budget: Budget) -> Ranking:
 
 @app.post("/api/v1/research")
 def research_topic(request: Search) -> research.Research:
-    if not os.getenv("OPENAI_API_KEY"):
+    if not models.enabled():
         raise HTTPException(503, "Set OPENAI_API_KEY in .env and restart Ohara to analyze papers.")
     budget = Budget()
     ranking = run_ranking(request, budget)
@@ -123,6 +127,7 @@ def research_topic(request: Search) -> research.Research:
             estimated_cost_usd=budget.spent / 1_000_000_000,
         )
     try:
-        return research.build(ranking.topic, ranking.papers, budget, ranking.failed_queries)
+        papers = ranking.papers[:5] if models.provider() == "ollama" else ranking.papers
+        return research.build(ranking.topic, papers, budget, ranking.failed_queries)
     except (ValueError, OpenAIError) as exc:
         raise HTTPException(502, "Could not validate any paper analyses.") from exc

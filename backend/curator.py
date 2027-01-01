@@ -1,11 +1,10 @@
 import json
-import os
 from collections import Counter
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from backend import db
+from backend import db, models
 from backend.budget import Budget
 from backend.ranking import Candidate
 
@@ -39,17 +38,17 @@ class Recommendation(Candidate):
     curator_score: float | None = None
 
 
-def curate(topic: str, candidates: list[Candidate], budget: Budget | None = None) -> list[Recommendation]:
+def review_batch(topic, candidates, budget):
     papers = {c.paper.arxiv_id: c for c in candidates}
     payload = [
         c.paper.model_dump(include={"arxiv_id", "title", "abstract", "published", "version"}, mode="json")
         for c in candidates
     ]
-    model = os.getenv("OHARA_CURATOR_MODEL", "gpt-6-luna")
-    key = db.model_key("curator-v1", model, topic, payload)
+    model = models.model_for("curator")
+    key = db.model_key("curator-v1", models.provider(), model, topic, payload)
     with db.key_lock(key):
         cached = db.cached_model(key)
-        result = Reviews.model_validate_json(cached) if cached else (budget or Budget()).parse(
+        result = Reviews.model_validate_json(cached) if cached else budget.parse(
             "curator",
             model=model,
             instructions=(
@@ -63,16 +62,27 @@ def curate(topic: str, candidates: list[Candidate], budget: Budget | None = None
             ),
             input=json.dumps({"topic": topic, "papers": payload}),
             text_format=Reviews,
-            max_output_tokens=7000,
+            max_output_tokens=1600 if models.provider() == "ollama" else 7000,
         )
         if Counter(r.arxiv_id for r in result.reviews) != Counter(papers.keys()):
             raise ValueError("curator returned missing, duplicate or unknown ids")
         if not cached:
             db.save_model(key, result.model_dump_json())
 
+    return result.reviews
+
+
+def curate(topic: str, candidates: list[Candidate], budget: Budget | None = None) -> list[Recommendation]:
+    budget = budget or Budget()
+    papers = {c.paper.arxiv_id: c for c in candidates}
+    size = 5 if models.provider() == "ollama" else 40
+    reviews = []
+    for start in range(0, len(candidates), size):
+        reviews.extend(review_batch(topic, candidates[start:start + size], budget))
+
     counts = Counter()
     selected, extras = [], []
-    for review in sorted(result.reviews, key=lambda r: -r.total):
+    for review in sorted(reviews, key=lambda r: -r.total):
         if review.relevance < 60:
             continue
         counts[review.role] += 1

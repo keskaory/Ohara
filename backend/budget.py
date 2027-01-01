@@ -8,7 +8,7 @@ from uuid import uuid4
 from openai import APIConnectionError, APIStatusError, OpenAI
 from sqlalchemy import text
 
-from backend import db
+from backend import db, models
 
 # standard short-context rates in billionths of a dollar per token.
 RATES = {"gpt-6-luna": (100, 500), "gpt-6.1-terra": (1000, 5000)}
@@ -25,6 +25,8 @@ class Budget:
         self.lock = Lock()
 
     def parse(self, stage, *, model, instructions, input, text_format, max_output_tokens):
+        if models.provider() == "ollama":
+            return models.local_parse(model, instructions, input, text_format, max_output_tokens)
         if model not in RATES:
             raise BudgetError("No verified price for the selected model.")
         try:

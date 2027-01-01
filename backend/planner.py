@@ -1,16 +1,16 @@
-import os
 import re
 
 from pydantic import BaseModel, Field
 
+from backend import models
 from backend.budget import Budget
 
 PLAN_VERSION = 2
 
 
 def planner_model():
-    if os.getenv("OPENAI_API_KEY"):
-        return os.getenv("OHARA_PLANNER_MODEL", "gpt-6-luna")
+    if models.enabled():
+        return models.model_for("planner")
     return None
 
 
@@ -44,6 +44,9 @@ def plan_query(query: str, budget: Budget | None = None) -> Plan:
     if topic in AMBIGUOUS:
         return Plan(topic=topic, alternatives=[], clarification=AMBIGUOUS[topic])
 
+    phrases = ALIASES.get(topic) or next((v for v in ALIASES.values() if v[0] == topic), None)
+    if phrases and models.provider() == "ollama":
+        return Plan(topic=phrases[0], alternatives=list(phrases[1:]), clarification=None)
     if model := planner_model():
         return (budget or Budget()).parse(
             "planner",
@@ -60,7 +63,6 @@ def plan_query(query: str, budget: Budget | None = None) -> Plan:
             max_output_tokens=512,
         )
 
-    phrases = ALIASES.get(topic) or next((v for v in ALIASES.values() if v[0] == topic), None)
     if phrases:
         return Plan(topic=phrases[0], alternatives=list(phrases[1:]), clarification=None)
     skip = {"a", "an", "the", "in", "for", "to", "of", "use", "work"}

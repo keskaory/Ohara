@@ -11,7 +11,7 @@ import requests
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from backend import db, planner
+from backend import db, models, planner
 from backend.budget import Budget
 from backend.planner import plan_query, searches
 
@@ -78,7 +78,7 @@ def normalize(item: arxiv.Result) -> Paper | None:
 
 
 def cache_key(query: str) -> str:
-    return json.dumps([planner.PLAN_VERSION, planner.planner_model(), query])
+    return json.dumps([planner.PLAN_VERSION, models.provider(), planner.planner_model(), query])
 
 
 def fetch(query: str, order: str):
