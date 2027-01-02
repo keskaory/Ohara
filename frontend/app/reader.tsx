@@ -109,7 +109,7 @@ export default function Reader({data,query}:{data:Research;query:string}) {
     </div>
     {error&&<p role="alert" className="error">{error}</p>}
     {data.status==="partial"&&<p className="notice">Partial results. {data.failed_queries>0&&"Some arXiv searches failed. "}
-      {[...new Set(data.issues.map(i=>title(i.stage)+" · "+i.reason))].join(", ")} Your previous saved map is unchanged.</p>}
+      {[...new Set(data.issues.map(i=>title(i.stage)+" · "+i.reason))].join(", ")} Any saved map is unchanged.</p>}
     <nav className="tabs" aria-label="Research views">
       {tabs.map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>go(t)}>{t}</button>)}
     </nav>
@@ -156,7 +156,9 @@ export default function Reader({data,query}:{data:Research;query:string}) {
         <h3>Inferred connection · {link.relation.replaceAll("_"," ")}</h3>{finding(link.explanation)}</section>)}
     </section>}
     <dialog className="drawer" ref={drawer} aria-label="Paper and evidence" onClose={()=>{setEvidence("");setSelected(undefined);}}>
-      <button className="close" aria-label="Close paper" onClick={()=>drawer.current?.close()}><X/></button>
+      <div className="drawer-bar"><strong>Paper &amp; evidence</strong>
+        <button className="close" aria-label="Close paper" onClick={()=>drawer.current?.close()}><X/></button>
+      </div>
       {selected&&<PaperDetails row={selected} evidence={evidence}/>}
     </dialog>
   </main>;

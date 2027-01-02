@@ -54,8 +54,8 @@ export default function Library({recent = false}: {recent?: boolean}) {
       <Link key={topic} className="map-row" href={"/?topic="+encodeURIComponent(topic)+"#search"}>
         <MiniMap index={i}/><strong>{topic}</strong><span className="example">Try topic</span><ChevronRight/>
       </Link>) : <p className="empty">{filter?"No matching landscapes.":"Your first completed map will appear here."} <Link className="link" href="/#search">New search</Link></p>)}
-    {rows.map((m,i)=><Link key={m.id} className="map-row" href={"/landscape/"+m.id}>
-      <MiniMap index={i}/><strong>{title(m.topic)}</strong><span>{count(m.paper_count)}</span><time>{date(m.searched_at)}</time><ChevronRight/>
+    {rows.map(m=><Link key={m.id} className="map-row" href={"/landscape/"+m.id}>
+      <MiniMap index={parseInt(m.id.slice(-4),16)||0}/><strong>{title(m.topic)}</strong><span>{count(m.paper_count)}</span><time>{date(m.searched_at)}</time><ChevronRight/>
     </Link>)}
     {history.length>0 && <><h2 className="mt-10">{recent?"In progress":"Search history"}</h2>
       {history.map(j=><Link className="job-row" key={j.id} href={"/research/"+j.id}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { start } from "./api";
 
@@ -10,6 +10,14 @@ export default function SearchBox({initial = ""}: {initial?: string}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
+  const [compact,setCompact] = useState(false);
+  useEffect(()=>{
+    const screen = matchMedia("(max-width: 560px)");
+    const resize = () => setCompact(screen.matches);
+    resize();
+    screen.addEventListener("change",resize);
+    return ()=>screen.removeEventListener("change",resize);
+  },[]);
 
   async function submit(topic: string) {
     if (!topic.trim() || busy) return;
@@ -29,7 +37,7 @@ export default function SearchBox({initial = ""}: {initial?: string}) {
     <form className="searchbox" onSubmit={e=>{e.preventDefault(); submit(query);}}>
       <Search aria-hidden="true"/>
       <input id="search" required maxLength={240} aria-label="Research topic" disabled={busy}
-        placeholder="Retrieval-Augmented Generation" value={query} onChange={e=>setQuery(e.target.value)}
+        placeholder={compact?"Try RAG":"Retrieval-Augmented Generation"} value={query} onChange={e=>setQuery(e.target.value)}
         onInvalid={e=>e.currentTarget.setCustomValidity("Enter a research topic.")}
         onInput={e=>e.currentTarget.setCustomValidity("")} pattern=".*\S.*"/>
       <button className="primary" disabled={busy}>{busy ? "Starting…" : "Explore"}</button>

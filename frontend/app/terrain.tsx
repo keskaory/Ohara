@@ -10,10 +10,10 @@ const contours = Array.from({length: 92}, (_, i) => {
   let d = "";
   for (let x = -160; x <= 970; x += 5) {
     const peak = (center: number, width: number) => Math.exp(-(((x - center) / width) ** 2));
-    const y = 162 - x * .133 + 255*t + 7*Math.sin(x/38+t*13) + 2*Math.sin(x/12+t*20)
+    const y = 162 - x * .133 + 255*t + 6*Math.sin(x/38+t*9) + 2*Math.sin(x/12+t*15)
       - (80*peak(470,87)+41*peak(720,90)+40*peak(225,74))*(1-t)**3
-      - (83*peak(385,91)+56*peak(687,102)+62*peak(920,71))*Math.sin(t*Math.PI)**3
-      - (109*peak(556,128)+52*peak(353,76))*t**2 + 2*Math.sin(x/6+t*23)*Math.sin(x/19-t*15);
+      - (52*peak(385,91)+42*peak(687,102)+55*peak(920,71))*Math.sin(t*Math.PI)**2
+      - (101*peak(556,128)+48*peak(353,76))*t**1.45 + 1.6*Math.sin(x/6+t*16)*Math.sin(x/19-t*11);
     d += (d ? "L" : "M") + x + " " + y.toFixed(1);
   }
   return d;
@@ -22,7 +22,7 @@ const contours = Array.from({length: 92}, (_, i) => {
 export default function Terrain() {
   return <svg className="terrain" aria-hidden="true" viewBox="0 0 900 370" preserveAspectRatio="none">
     <defs>
-      <linearGradient id="fade"><stop stopColor="white" stopOpacity="0"/><stop offset=".4" stopColor="white"/></linearGradient>
+      <linearGradient id="fade"><stop stopColor="white" stopOpacity="0"/><stop offset=".48" stopColor="white"/></linearGradient>
       <linearGradient id="bottom" x2="0" y2="1"><stop offset=".46" stopColor="white"/><stop offset="1" stopColor="white" stopOpacity="0"/></linearGradient>
       <mask id="left"><rect width="100%" height="100%" fill="url(#fade)"/></mask>
       <mask id="base"><rect width="100%" height="100%" fill="url(#bottom)"/></mask>
@@ -39,7 +39,9 @@ export default function Terrain() {
 
 export function MiniMap({index}: {index: number}) {
   const [a,b] = [["#57328b","#cc4175"],["#008464","#005459"],["#ce9200","#b65a07"]][index%3];
-  const dots = [[5,39],[17,18],[20,31],[30,7],[41,21],[55,12],[49,44],[65,28],[75,10],[84,39],[96,3],[106,12],[100,33],[119,26],[109,44]];
+  const dots = index%3===2
+    ? [[4,30],[13,17],[20,38],[29,11],[37,26],[50,48],[59,29],[68,7],[82,19],[81,41],[95,12],[106,6],[105,31],[117,41],[120,21]]
+    : [[5,39],[17,18],[20,31],[30,7],[41,21],[55,12],[49,44],[65,28],[75,10],[84,39],[96,3],[106,12],[100,33],[119,26],[109,44]];
   return <svg className="mini" viewBox="0 0 125 50" aria-hidden="true">
     {dots.map(([x,y],i)=>{
       const color=i<8?a:b;

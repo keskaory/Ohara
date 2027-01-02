@@ -3,7 +3,8 @@ import Library from "./library-list";
 import Terrain from "./terrain";
 
 export default async function Home({searchParams}: {searchParams: Promise<{topic?: string}>}) {
-  const {topic} = await searchParams;
+  const params = await searchParams;
+  const topic = typeof params.topic === "string" ? params.topic.slice(0,240) : "";
   return <main className="home">
     <Terrain/>
     <section className="intro">

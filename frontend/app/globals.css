@@ -52,8 +52,10 @@
 .notice { background:#fff6de; padding:.6rem 1rem; margin-top:1rem; }
 dialog.drawer { margin:0 0 0 auto; width:min(100%,660px); height:100dvh; max-width:100%; max-height:none; border-radius:0; padding:0 2em 3em; font-size:1.06em; overscroll-behavior:contain; }
 .drawer article { padding-top:1.6em; }
-.drawer h2 { font-size:1.7em; margin-bottom:.4em; padding-right:1.4em; }
-.drawer .close { position:sticky; top:1em; float:right; margin:1em -.8em 0 0; padding:.5em; background:white; border:1px solid var(--line); border-radius:50%; }
+.drawer h2 { font-size:1.7em; margin-bottom:.4em; }
+.drawer-bar { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; padding:.5em 0; background:white; border-bottom:1px solid var(--line); }
+.drawer .close { padding:.5em; border-radius:50%; }
+.drawer .close:hover { background:#eef8f3; }
 .drawer h3,.drawer details { margin:1.25em 0 .5em; }
 .drawer blockquote { background:#f4f7f7; padding:.75em; font-size:1em; margin-bottom:1em; }
 .drawer .highlight blockquote { background:#d8f4ea; }
@@ -64,8 +66,8 @@ dialog.drawer { margin:0 0 0 auto; width:min(100%,660px); height:100dvh; max-wid
   .columns aside { padding:1.4em 0; border-left:none; border-top:1px solid var(--line); }
   .reader-head { align-items:flex-start; flex-wrap:wrap; }
   .reader-head p { font-size:.87em; }
-  .tabs { gap:.45em; }
-  .tabs button { padding:.85em .45em; }
+  .tabs { flex-wrap:wrap; gap:0 .45em; }
+  .tabs button { padding:.65em .4em; font-size:.93rem; }
   .diagram figcaption { font-size:.85em; }
   .direction { gap:.65em; }
   dialog.drawer { padding:0 1.25em 3em; }
@@ -106,7 +108,7 @@ body:has(dialog[open]) { overflow:hidden; }
 .home { position:relative; isolation:isolate; overflow:hidden; padding:0 0 3rem; min-height:85vh; }
 .terrain { position:absolute; width:76%; height:clamp(270px,28vw,460px); top:0; right:0; z-index:-1; pointer-events:none; }
 .intro { width:min(82.5%,1270px); margin:clamp(110px,12vw,203px) auto 0; }
-.intro h1 { font-size:clamp(2.6rem,4.65vw,4.65rem); font-weight:600; margin-bottom:.66em; width:fit-content; text-shadow:0 0 12px white,0 0 18px white; }
+.intro h1 { font-size:clamp(2.6rem,4.65vw,4.65rem); font-weight:635; margin-bottom:.66em; width:fit-content; text-shadow:0 0 12px white,0 0 18px white; }
 .searchbox,.filter { display:flex; align-items:center; border:1px solid #bec6c5; border-radius:13px; background:white; }
 .searchbox { height:clamp(60px,5vw,82px); font-size:clamp(1.1rem,1.8vw,1.75rem); gap:1em; padding:.32em .32em .32em .85em; box-shadow:0 5px 14px #14393510; }
 .searchbox svg { width:1.15em; }

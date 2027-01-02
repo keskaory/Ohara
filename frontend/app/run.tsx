@@ -44,7 +44,11 @@ export default function Run({id,saved=false}: {id:string; saved?:boolean}) {
       if(job.status==="finished") return finish();
       stream=new EventSource(api+path+"/events");
       stream.onopen=()=>setOffline(false);
-      stream.onerror=()=>setOffline(true);
+      stream.onerror=()=>{
+        if(stream?.readyState===EventSource.CLOSED) {
+          fail(new Error("The live connection closed. Reopen the search from your library."));
+        } else setOffline(true);
+      };
       stream.onmessage=({data})=>{
         if(!active) return;
         const event: Progress=JSON.parse(data);
@@ -79,7 +83,7 @@ export default function Run({id,saved=false}: {id:string; saved?:boolean}) {
         const event=events.filter(e=>e.stage===key).at(-1);
         return <li key={key} className="stage">
           {event?.status==="running"?<LoaderCircle className="motion-safe:animate-spin"/>:event?.status==="completed"?<Check/>:<i/>}
-          <span>{label}</span><span>{event?.status==="skipped"?"Skipped":event?.papers!=null?count(event.papers):event?"Working…":"Waiting"}</span>
+          <span>{label}</span><span>{event?.status==="skipped"?"Skipped":event?.status==="partial"?"Partial":event?.papers!=null?count(event.papers):event?"Working…":"Waiting"}</span>
         </li>;
       })}
     </ol>
