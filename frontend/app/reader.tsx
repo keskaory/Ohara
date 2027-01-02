@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, RefreshCw, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { count, start, title, type Entry, type Finding, type Research } from "./api";
 import Diagram from "./diagram";
 
+const KnowledgeMap = dynamic(()=>import("./knowledge-map"), {ssr:false, loading:()=> <p role="status">Opening map…</p>});
 const tabs = ["Overview","Knowledge map","Reading path","Papers","Research gaps"];
 const colors = ["#006658","#b88905","#527ce0","#eb645b","#8066c9","#739858"];
 
@@ -145,8 +147,10 @@ export default function Reader({data,query}:{data:Research;query:string}) {
       <h2>Where results disagree</h2>
       {map?.tensions.length?map.tensions.map((f,i)=><div key={i}>{finding(f)}</div>):<p className="empty">No conflicting results were identified in this sample.</p>}
     </article>}
-    {tab==="Knowledge map"&&<section>
+    {tab==="Knowledge map"&&<section className="map-tab">
+      {map&&<KnowledgeMap data={data} open={open} finding={finding}/>}
       {!map&&<p>No map was generated for this search.</p>}
+      {map&&<details className="map-list"><summary>Browse map as a list</summary>
       {groups.map((c,i)=><article key={c.name} className="cluster">
         <h2><i style={{background:colors[i%colors.length]}}/>{c.name}</h2>
         <h3>{c.central_question}</h3>{finding(c.description)}
@@ -154,6 +158,7 @@ export default function Reader({data,query}:{data:Research;query:string}) {
       </article>)}
       {map?.inferred_links.map((link,i)=><section className="cluster" key={i}>
         <h3>Inferred connection · {link.relation.replaceAll("_"," ")}</h3>{finding(link.explanation)}</section>)}
+      </details>}
     </section>}
     <dialog className="drawer" ref={drawer} aria-label="Paper and evidence" onClose={()=>{setEvidence("");setSelected(undefined);}}>
       <div className="drawer-bar"><strong>Paper &amp; evidence</strong>

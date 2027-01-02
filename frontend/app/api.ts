@@ -15,6 +15,28 @@ export async function request<T>(path: string, body?: object): Promise<T> {
 export const start = (query: string, force_refresh = false) =>
   request<{id: string}>("/jobs", {query, force_refresh});
 
+export function startingTopic(input: string) {
+  const words = input.trim().replace(/^(?:hey\s+)?(?:jarvis|ohara)[,:]?\s+/i, "");
+  const match = words.match(/^(?:show me where to start|where (?:do|should|can) i (?:start|begin)|get me started|what should i read first)(?:\s+(?:with|on|in|for|about)\s+(.+?))?[?!.]*$/i);
+  return match ? (match[1] || "").trim() : null;
+}
+
+export function topicKey(input: string) {
+  const name = input.toLowerCase().replace(/[-\s]+/g," ").trim();
+  const aliases: Record<string,string> = {
+    "retrieval augmented generation":"rag", "graph neural networks":"gnn",
+    "diffusion policy learning":"diffusion policy", "large language models":"llm",
+  };
+  return Object.hasOwn(aliases,name) ? aliases[name] : name;
+}
+
+export async function guidedSearch(topic: string) {
+  const maps = await request<Saved[]>("/landscapes");
+  const saved = maps.find(m => [m.query,m.topic].some(q => topicKey(q) === topicKey(topic)));
+  const path = saved ? "/landscape/"+saved.id : "/research/"+(await start(topic)).id;
+  return path+"?guide=1#knowledge-map";
+}
+
 export type Saved = { id: string; job_id: string; query: string; topic: string; searched_at: string; paper_count: number };
 export type Job = {id: string; query: string; status: string; error: string | null; created_at: string};
 export type Progress = { id: number; stage: string; status: string; papers: number | null };

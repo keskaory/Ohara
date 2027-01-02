@@ -29,7 +29,7 @@ export function graph(data: Research) {
   const sparse = total <= 2;
 
   map.clusters.forEach((cluster, index) => {
-    const angle = Math.PI + Math.PI * 2 * index / total + (sparse ? 0.29 : Math.PI / total);
+    const angle = Math.PI + Math.PI * 2 * index / total + (sparse ? 0.16 : Math.PI / total);
     const center: Point = {
       id: "group-" + index, kind: "cluster", label: cluster.name, groups: [index],
       color: palette[index % palette.length],
@@ -47,7 +47,7 @@ export function graph(data: Research) {
       }
       const paper = data.records.find(row => row.selection.paper.arxiv_id === id)!.selection.paper;
       const offset = j / Math.max(1, cluster.paper_ids.length - 1) - 0.5;
-      const direction = angle + (cluster.paper_ids.length === 1 ? 0 : offset * 2.65);
+      const direction = angle + (cluster.paper_ids.length === 1 ? 0 : offset * (sparse ? 2 : 2.65));
       const radius = sparse ? 133 : 85;
       const point: Point = {
         id, kind: "paper", label: paper.title, groups: [index], color: center.color,

@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { api, count, request, start, title } from "./app/api.ts";
+import { api, count, guidedSearch, request, start, startingTopic, title } from "./app/api.ts";
+
+test("guided searches reuse matching saved maps and leave ordinary topics alone", async t => {
+  assert.equal(startingTopic("Jarvis, show me where to start with RAG"), "RAG");
+  assert.equal(startingTopic("where should I begin with graph neural networks?"), "graph neural networks");
+  assert.equal(startingTopic("where do I start?"), "");
+  assert.equal(startingTopic("learning to rank"), null);
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) =>
+    options.method ? Response.json({id:"new"}) : Response.json([
+      {id:"saved", topic:"retrieval-augmented generation", query:"retrieval augmented generation"},
+    ]));
+  assert.equal(await guidedSearch("RAG"), "/landscape/saved?guide=1#knowledge-map");
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(await guidedSearch("GNN"), "/research/new?guide=1#knowledge-map");
+});
 
 test("only explicit refresh bypasses the retrieval cache", async t => {
   const calls = [];
