@@ -1,6 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
-from backend import db, jobs
+from fastapi.testclient import TestClient
+
+from backend import db, jobs, main
 from backend.research import Research
 from backend.test_landscape import example, path, records
 
@@ -47,3 +50,54 @@ def test_refresh_keeps_last_good_map_and_previous_results():
     assert saved() == (key, new)
     with db.engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT count(result) FROM jobs").scalar() == 3
+
+
+def test_submit_returns_before_work_finishes_and_survives_restart(monkeypatch):
+    started, release = Event(), Event()
+
+    def search(request, budget, report):
+        started.set()
+        assert release.wait(5)
+        return result(budget.id)
+
+    monkeypatch.setattr(main, "run_research", search)
+    with TestClient(main.app) as client:
+        assert client.post("/api/v1/jobs", json={"query": "!!!"}).status_code == 422
+        first = client.post("/api/v1/jobs", json={"query": "  RAG "})
+        assert first.status_code == 202 and started.wait(2)
+        key = first.json()["id"]
+        url = "/api/v1/jobs/" + key
+        try:
+            assert client.get(url).json()["status"] == "running"
+            assert client.get(url + "/result").status_code == 409
+            assert client.post("/api/v1/jobs", json={"query": "rag"}).json() == {"id": key, "created": False}
+        finally:
+            release.set()
+    with TestClient(main.app) as client:
+        assert client.get("/api/v1/jobs").json()[0]["status"] == "finished"
+        saved, = client.get("/api/v1/landscapes").json()
+        assert saved["job_id"] == key
+        data = client.get("/api/v1/landscapes/" + saved["id"]).json()
+        assert data == client.get(url + "/result").json()
+        assert data["search_id"] == key
+        for endpoint in ("jobs/missing", "jobs/missing/result", "landscapes/missing"):
+            assert client.get("/api/v1/" + endpoint).status_code == 404
+
+
+def test_failed_job_is_visible_and_does_not_stop_queue(monkeypatch):
+    monkeypatch.setenv("OHARA_PROVIDER", "ollama")
+    retrieve = main.retrieve
+
+    def fetch(query, refresh, budget):
+        if query == "rag":
+            raise ConnectionError()
+        return retrieve(query, refresh, budget)
+
+    monkeypatch.setattr(main, "retrieve", fetch)
+    with TestClient(main.app) as client:
+        bad, good = [client.post("/api/v1/jobs", json={"query": q}).json()["id"] for q in ("rag", "ir")]
+    with TestClient(main.app) as client:
+        failed = client.get("/api/v1/jobs/" + bad).json()
+        assert failed["status"] == "failed" and "arXiv" in failed["error"]
+        assert client.get(f"/api/v1/jobs/{good}/result").json()["status"] == "clarification"
+        assert client.get("/api/v1/landscapes").json() == []

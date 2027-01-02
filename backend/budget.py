@@ -20,8 +20,8 @@ class BudgetError(Exception):
 
 
 class Budget:
-    def __init__(self):
-        self.id = uuid4().hex
+    def __init__(self, search_id=None):
+        self.id = search_id or uuid4().hex
         self.spent = 0
         self.lock = Lock()
         self.stats = Counter()

@@ -33,7 +33,13 @@ class Research(BaseModel):
     estimated_cost_usd: float = 0
 
 
-def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queries=0) -> Research:
+def no_progress(stage, status, papers=None):
+    pass
+
+
+def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queries=0,
+          report=no_progress) -> Research:
+    report("extraction", "running", 0)
     result = Research(topic=topic, search_id=budget.id, status="complete",
                       failed_queries=failed_queries)
 
@@ -51,6 +57,7 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
                 result.issues.append(item)
             else:
                 result.records.append(item)
+                report("extraction", "running", len(result.records))
             if local and len(result.records) == 5:
                 break
 
@@ -69,9 +76,12 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
             raise models.ModelError("Could not analyze papers. Check Ollama and the analyst model.")
         raise ValueError("no validated analyses")
 
+    report("extraction", "completed", len(result.records))
     if len(result.records) < 5:
         result.status = "summaries_only"
+        report("synthesis", "skipped", 0)
     else:
+        report("synthesis", "running")
         if len(result.records) < 10:
             result.status = "limited"
             result.coverage = "Limited coverage. Fewer than ten selected arXiv abstracts."
@@ -88,6 +98,9 @@ def build(topic: str, papers: list[Recommendation], budget: Budget, failed_queri
                 result.landscape = compare_findings(topic, result.records, result.landscape, budget)
             except (models.ModelError, ValueError) as exc:
                 result.issues.append(issue("comparison", exc))
+
+        status = "partial" if any(i.stage != "analyst" for i in result.issues) else "completed"
+        report("synthesis", status, len(result.records) if result.landscape else 0)
 
     if result.issues or failed_queries:
         result.status = "partial"

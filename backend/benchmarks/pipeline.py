@@ -21,9 +21,9 @@ def measure(name, query, topic, live, output=None):
     retrieve = main.retrieve
     rank = main.run_ranking
 
-    def timed_rank(request, tracker, strategy):
+    def timed_rank(request, tracker, strategy, report_progress):
         report["ranking"] = strategy
-        ranking = rank(request, tracker, strategy)
+        ranking = rank(request, tracker, strategy, report_progress)
         report["ranking_s"] = ranking.ranking_ms / 1000
         return ranking
 

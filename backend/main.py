@@ -1,21 +1,34 @@
+import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from functools import partial
 from time import perf_counter
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.budget import Budget, BudgetError
 from backend.curator import Recommendation, curate, direct_picks, quick_picks
-from backend import db, encoder, models, research
+from backend import db, encoder, jobs, models, research
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
-app = FastAPI(title="Ohara")
+
+@asynccontextmanager
+async def lifespan(app):
+    jobs.interrupt_unfinished()
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="research") as worker:
+        app.state.worker = worker
+        yield
+
+
+app = FastAPI(title="Ohara", lifespan=lifespan)
 
 
 @app.exception_handler(models.ModelError)
@@ -53,10 +66,15 @@ def search(request: Search) -> Result:
     return run_search(request, Budget())
 
 
-def run_search(request: Search, budget: Budget) -> Result:
-    query = " ".join(request.query.casefold().split())
+def normalize_query(query):
+    query = " ".join(query.casefold().split())
     if not re.search(r"[^\W_]", query):
         raise HTTPException(422, "Enter a research topic.")
+    return query
+
+
+def run_search(request: Search, budget: Budget) -> Result:
+    query = normalize_query(request.query)
     try:
         return retrieve(query, request.force_refresh, budget)
     except ConnectionError as exc:
@@ -83,8 +101,12 @@ def rank(request: Search) -> Ranking:
     return run_ranking(request, Budget())
 
 
-def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
+def run_ranking(request: Search, budget: Budget, strategy="full", report=research.no_progress) -> Ranking:
+    report("retrieval", "running")
     result = run_search(request, budget)
+    report("retrieval", "completed", len(result.papers))
+    if result.papers:
+        report("ranking", "running")
     started = perf_counter()
     try:
         ranked = semantic_order(result.topic, result.papers)
@@ -109,6 +131,8 @@ def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
     status = "ranked" if papers else "insufficient_relevance"
     if not result.papers:
         status = "clarification" if result.clarification else "no_results"
+    else:
+        report("ranking", "completed", len(papers))
     return Ranking(
         status=status,
         topic=result.topic,
@@ -125,15 +149,18 @@ def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
 
 @app.post("/api/v1/research")
 def research_topic(request: Search) -> research.Research:
+    return run_research(request, Budget())
+
+
+def run_research(request, budget, report=research.no_progress):
     if not models.enabled():
         raise HTTPException(503, "Set OPENAI_API_KEY in .env and restart Ohara to analyze papers.")
-    budget = Budget()
     strategy = "full"
     if models.provider() == "ollama":
         strategy = os.getenv("OHARA_LOCAL_RANKING", "full")
         if strategy not in ("full", "light", "minilm", "balanced"):
             raise models.ModelError("Set OHARA_LOCAL_RANKING to full, light, minilm or balanced.")
-    ranking = run_ranking(request, budget, strategy)
+    ranking = run_ranking(request, budget, strategy, report)
     if not ranking.papers:
         return research.Research(
             topic=ranking.topic, search_id=budget.id, status=ranking.status,
@@ -141,6 +168,80 @@ def research_topic(request: Search) -> research.Research:
             estimated_cost_usd=budget.spent / 1_000_000_000,
         )
     try:
-        return research.build(ranking.topic, ranking.papers, budget, ranking.failed_queries)
+        return research.build(ranking.topic, ranking.papers, budget, ranking.failed_queries, report)
     except (ValueError, OpenAIError) as exc:
         raise HTTPException(502, "Could not validate any paper analyses.") from exc
+
+
+def process_job(job_id, request):
+    try:
+        jobs.start(job_id)
+        result = run_research(request, Budget(job_id), partial(jobs.progress, job_id))
+        jobs.finish(job_id, result)
+    except HTTPException as exc:
+        jobs.fail(job_id, exc.detail)
+    except (BudgetError, models.ModelError) as exc:
+        jobs.fail(job_id, str(exc))
+    except Exception:
+        logging.exception("research job %s failed", job_id)
+        jobs.fail(job_id, "Search failed. Check the API logs.")
+
+
+@app.post("/api/v1/jobs", status_code=202)
+def submit_job(request: Search):
+    query = normalize_query(request.query)
+    job_id, created = jobs.enqueue(query, request.force_refresh)
+    if created:
+        app.state.worker.submit(process_job, job_id, request)
+    return {"id": job_id, "created": created}
+
+
+@app.get("/api/v1/jobs")
+def recent_jobs():
+    with db.engine.connect() as conn:
+        return conn.exec_driver_sql(
+            "SELECT id, query, status, error, created_at FROM jobs ORDER BY rowid DESC LIMIT 50"
+        ).mappings().all()
+
+
+@app.get("/api/v1/jobs/{job_id}")
+def job_status(job_id: str):
+    with db.engine.connect() as conn:
+        row = conn.exec_driver_sql(
+            "SELECT id, query, force_refresh, status, error, created_at FROM jobs WHERE id=?", (job_id,)
+        ).mappings().first()
+    if not row:
+        raise HTTPException(404, "Unknown job.")
+    return {**row, "events": jobs.events(job_id)}
+
+
+@app.get("/api/v1/jobs/{job_id}/result", response_model=research.Research)
+def job_result(job_id: str):
+    with db.engine.connect() as conn:
+        row = conn.exec_driver_sql("SELECT result FROM jobs WHERE id=?", (job_id,)).first()
+    if not row:
+        raise HTTPException(404, "Unknown job.")
+    if not row.result:
+        raise HTTPException(409, "No result available for this job.")
+    return Response(row.result, media_type="application/json")
+
+
+@app.get("/api/v1/landscapes")
+def library():
+    with db.engine.connect() as conn:
+        return conn.exec_driver_sql(
+            "SELECT l.id, l.topic, l.query, l.job_id, j.created_at AS searched_at "
+            "FROM landscapes l JOIN jobs j ON j.id=l.job_id ORDER BY j.rowid DESC"
+        ).mappings().all()
+
+
+@app.get("/api/v1/landscapes/{landscape_id}", response_model=research.Research)
+def saved_map(landscape_id: str):
+    with db.engine.connect() as conn:
+        result = conn.exec_driver_sql(
+            "SELECT j.result FROM jobs j JOIN landscapes l ON l.job_id=j.id WHERE l.id=?",
+            (landscape_id,),
+        ).scalar()
+    if result is None:
+        raise HTTPException(404, "Unknown landscape.")
+    return Response(result, media_type="application/json")

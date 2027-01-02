@@ -289,7 +289,7 @@ def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
     items[0].selection.paper.arxiv_id = "2005.11401"
     pool = Mock(papers=papers(5), failed_queries=0)
     monkeypatch.setattr(pipeline, "load_pool", lambda *_: pool)
-    monkeypatch.setattr(main, "run_ranking", lambda request, tracker, strategy: Mock(
+    monkeypatch.setattr(main, "run_ranking", lambda request, tracker, strategy, report: Mock(
         papers=[row.selection for row in items], topic="rag", failed_queries=0, ranking_ms=1234,
     ))
     result = main.research.Research(topic="rag", search_id="test", status="partial", records=items)
