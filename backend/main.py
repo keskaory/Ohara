@@ -197,7 +197,10 @@ def process_job(job_id, request):
 @app.post("/api/v1/jobs", status_code=202)
 def submit_job(request: Search):
     query = normalize_query(request.query)
-    job_id, created = jobs.enqueue(query, request.force_refresh)
+    try:
+        job_id, created = jobs.enqueue(query, request.force_refresh)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     if created:
         app.state.worker.submit(process_job, job_id, request)
     return {"id": job_id, "created": created}
@@ -213,13 +216,10 @@ def recent_jobs():
 
 @app.get("/api/v1/jobs/{job_id}")
 def job_status(job_id: str):
-    with db.engine.connect() as conn:
-        row = conn.exec_driver_sql(
-            "SELECT id, query, force_refresh, status, error, created_at FROM jobs WHERE id=?", (job_id,)
-        ).mappings().first()
+    row = jobs.snapshot(job_id)
     if not row:
         raise HTTPException(404, "Unknown job.")
-    return {**row, "events": jobs.events(job_id)}
+    return row
 
 
 @app.get("/api/v1/jobs/{job_id}/events", response_class=StreamingResponse)

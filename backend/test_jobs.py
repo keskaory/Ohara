@@ -76,6 +76,8 @@ def test_submit_returns_before_work_finishes_and_survives_restart(monkeypatch):
             assert client.get(url).json()["status"] == "running"
             assert client.get(url + "/result").status_code == 409
             assert client.post("/api/v1/jobs", json={"query": "rag"}).json() == {"id": key, "created": False}
+            refresh = client.post("/api/v1/jobs", json={"query": "rag", "force_refresh": True})
+            assert refresh.status_code == 409
         finally:
             release.set()
     with TestClient(main.app) as client:

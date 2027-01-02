@@ -20,9 +20,11 @@ def enqueue(query, refresh):
         ).rowcount
         if not inserted:
             active = conn.exec_driver_sql(
-                "SELECT id FROM jobs WHERE query=? AND status IN ('queued','running')", (query,)
-            ).scalar_one()
-            return active, False
+                "SELECT id, force_refresh FROM jobs WHERE query=? AND status IN ('queued','running')", (query,)
+            ).one()
+            if refresh and not active.force_refresh:
+                raise ValueError("A search is already running. Refresh once it finishes.")
+            return active.id, False
         event(conn, job_id, "job", "queued")
     return job_id, True
 
@@ -66,9 +68,24 @@ def interrupt_unfinished():
         fail(job_id, "Search interrupted. Submit it again to retry.")
 
 
+def snapshot(job_id):
+    with db.engine.connect() as conn:
+        # sqlite needs an explicit read transaction to keep status and events in sync.
+        conn.exec_driver_sql("BEGIN")
+        row = conn.exec_driver_sql(
+            "SELECT id, query, force_refresh, status, error, created_at FROM jobs WHERE id=?", (job_id,)
+        ).mappings().first()
+        if row:
+            return {**row, "events": read_events(conn, job_id, 0)}
+
+
+def read_events(conn, job_id, after):
+    return conn.exec_driver_sql(
+        "SELECT id, stage, status, papers, created_at FROM job_events "
+        "WHERE job_id=? AND id>? ORDER BY id", (job_id, after),
+    ).mappings().all()
+
+
 def events(job_id, after=0):
     with db.engine.connect() as conn:
-        return conn.exec_driver_sql(
-            "SELECT id, stage, status, papers, created_at FROM job_events "
-            "WHERE job_id=? AND id>? ORDER BY id", (job_id, after),
-        ).mappings().all()
+        return read_events(conn, job_id, after)
