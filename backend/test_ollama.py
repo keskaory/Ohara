@@ -10,7 +10,7 @@ from backend.benchmarks import local as benchmark, pipeline
 from backend.budget import Budget
 from backend.retrieval import cache_key
 from backend.test_analysis import sample
-from backend.test_landscape import path, records
+from backend.test_landscape import example, path, records
 from backend.test_retrieval import paper
 from backend.test_ranking import papers
 
@@ -293,11 +293,13 @@ def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
         papers=[row.selection for row in items], topic="rag", failed_queries=0, ranking_ms=1234,
     ))
     result = main.research.Research(topic="rag", search_id="test", status="partial", records=items)
+    result.landscape = example([r.selection.paper.arxiv_id for r in items])
     monkeypatch.setattr(main.research, "build", lambda *_: result)
     monkeypatch.setenv("OHARA_PROVIDER", "ollama")
     report = pipeline.measure("rag", "rag", "rag", False, tmp_path)
     assert report["references"] == 1 and report["ranking_s"] == 1.234
     assert report["claims"] == 5 and report["ids"][0] == "2005.11401"
+    assert report["verbatim_summaries"] == 5 and report["group_sizes"] == [5]
     assert loads((tmp_path / "rag.json").read_text())["records"][0]["evidence_ids"] == ["2005.11401:1"]
 
 

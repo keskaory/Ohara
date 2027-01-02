@@ -58,8 +58,11 @@ def measure(name, query, topic, live, output=None):
         ids = [r.selection.paper.arxiv_id for r in result.records]
         with (HERE / "reference.csv").open() as file:
             refs = {r["arxiv_id"] for r in csv.DictReader(file) if r["topic"] == name}
-        report.update(ids=ids, references=len(refs.intersection(ids)),
-                      claims=sum(len(r.analysis.claims) for r in result.records))
+        claims = [c for row in result.records for c in row.analysis.claims]
+        report.update(ids=ids, references=len(refs.intersection(ids)), claims=len(claims),
+                      verbatim_summaries=sum(c.summary == c.quote for c in claims))
+        if result.landscape:
+            report["group_sizes"] = [len(c.paper_ids) for c in result.landscape.clusters]
         if output:
             output.mkdir(parents=True, exist_ok=True)
             (output / f"{name}.json").write_text(result.model_dump_json(), encoding="utf-8")
