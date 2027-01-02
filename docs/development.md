@@ -129,6 +129,35 @@ i also tried forcing each paper into one of two groups. all nine saved sets prod
 
 these checks overlap because some papers showed up more than once. it's a small sample. it doesn't establish a quality difference across topics or prove the faster options are equivalent.
 
+## picking a better first five
+
+MiniLM ranked the original RAG paper 92nd. i still want to read it before i get into prompt optimization.
+
+set `OHARA_LOCAL_RANKING=balanced` in `.env` and restart to try it. i kept `full` as the default.
+
+`balanced` looks for an early overview, an early study, a paper with the topic before a colon in its title and an evaluation paper. those picks need every topic word in the title and at least 60% of the best MiniLM score. that's a cutoff i tried on these searches, not a confidence estimate. i fill the remaining spots by score, favoring studies over a second survey. no extra model call.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.benchmarks.pipeline --ranking balanced --output data/runs/balanced
+.\.venv\Scripts\python.exe -m backend.benchmarks.precision
+```
+
+same 450 abstracts and setup as above. i also asked gemma to include surveys when grouping the papers. without the two-group instruction, it gave me five groups for five papers on every topic.
+
+| topic | ranking | total | reference papers picked | groups |
+| --- | ---: | ---: | ---: | ---: |
+| RAG | 6.76s | 67.03s | 2/5 | 2 |
+| GNN | 6.05s | 71.12s | 1/5 | 1 |
+| diffusion policy | 6.55s | 64.66s | 2/5 | 1 |
+
+only 13 of the 15 reference papers were in the pools. balanced picked five, up from zero with the other settings. on four smaller labeled pools, MiniLM and balanced both picked 20 relevant papers out of 20. i used those results to fix a search for small language models that picked a paper about large ones. these are regression checks now. i'll need fresh topics for a fair test.
+
+once MiniLM scored the papers, the extra selection work took about 1–2 ms per search. the bigger swings come from generating the map and retrying rejected answers.
+
+all three returned five papers and a five-step path. diffusion policy needed one retry on the comparison. the median was 67.03s against 75.51s for the earlier MiniLM run. that's one run per topic with a different map prompt, so i wouldn't count on saving eight seconds every time.
+
+i'm keeping this opt-in. GNN and diffusion policy each ended up in one big group. all 67 quotes matched the abstracts, but only 9 of 15 claims passed the same spot check as above. one GNN result claimed better robustness when the quote only said the authors ran an evaluation. another claim dropped "the majority of" from a result on D4RL tasks.
+
 ## what a search costs
 
 local searches cost $0 in API fees. for OpenAI, i set the default budget to $0.10 per API request. planning, ranking, analysis, synthesis and the reading path all share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget. the research response includes the search ID and an estimated cost in dollars.
