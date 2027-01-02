@@ -10,7 +10,13 @@ ollama pull gemma3:4b
 
 i use gemma for every stage so the laptop doesn't have to swap models. to try qwen for the map, run `ollama pull qwen3:8b`, set `OHARA_OLLAMA_SYNTHESIS_MODEL=qwen3:8b` in `.env` and restart. the other switches are in `.env.example`. Ohara sends one request at a time to keep memory use down. arXiv still gets the search terms. if Ollama stops, Ohara won't switch to OpenAI.
 
-the [home page](http://127.0.0.1:3000) just checks that Next.js can reach SQLite through FastAPI. for now, i run searches from the [API docs](http://127.0.0.1:8000/docs).
+open [Ohara](http://127.0.0.1:3000), type a topic and hit **Explore**. the four steps show how many papers made it through. i can leave the page midway and pick up the same search from [Library](http://127.0.0.1:3000/library).
+
+i usually start with the first paper on the reading path. click a citation in the overview to see the exact passage in the abstract. **Esc** closes the paper and takes you back to where you were. **Papers** lets you filter by research direction, title, author or arXiv id.
+
+**Knowledge map** lists the groups, papers and inferred connections for now. the interactive graph comes next. the diagram on the RAG overview is a fixed illustration of the process.
+
+## testing retrieval from the [API docs](http://127.0.0.1:8000/docs)
 
 open `POST /api/v1/retrieval`, click **Try it out** and paste this in.
 
@@ -226,7 +232,7 @@ changing the planning mode, model or planner version triggers a fresh search. ev
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
-node --test frontend/health.test.mjs
+node --test frontend/*.test.mjs
 npm.cmd --prefix frontend run build
 ```
 
