@@ -77,8 +77,12 @@ def test_provider_selection_is_explicit_and_scopes_cache(local, monkeypatch):
 def local_map():
     return landscape.LocalMap(
         overview="overview", sources=["A", "B"],
-        clusters=[landscape.LocalCluster(name="group", central_question="what works?",
-                                         description="shared approach", papers=list("ABCDE"))],
+        clusters=[
+            landscape.LocalCluster(name="methods", central_question="what works?",
+                                   description="shared approach", papers=list("ABE")),
+            landscape.LocalCluster(name="evaluation", central_question="how well?",
+                                   description="shared task", papers=list("CD")),
+        ],
         links=[landscape.LocalLink(source="B", target="A", relation="alternative", explanation="other method")],
     )
 
@@ -165,6 +169,35 @@ def test_drop_unsupported_claim_before_caching(local):
     assert "99%" not in cached
 
 
+def test_local_results_keep_scope_and_require_evidence_of_improvement(local):
+    item = papers(1)[0]
+    item.abstract = "We evaluate the model. It outperforms the baseline on most tasks."
+    mixed = response(2, "It outperforms the baseline on most tasks.")
+    payload = loads(mixed["message"]["content"])
+    payload["claims"].extend([
+        {"kind": "result", "summary": "Robustness improved.", "sentence": 1},
+        {"kind": "result", "summary": "It outperforms the baseline on all tasks.", "sentence": 2},
+    ])
+    mixed["message"]["content"] = dumps(payload)
+    local.post.return_value.json.return_value = mixed
+    assert [c.summary for c in analyze(item, Budget()).claims] == [
+        "It outperforms the baseline on most tasks."
+    ]
+
+
+@pytest.mark.parametrize("quote,summary", [
+    ("The method outperforms the baseline by over 30%.", "The method outperforms the baseline by 30%."),
+    ("We tested algorithms on five dimensions.", "We tested five algorithms."),
+])
+def test_local_result_preserves_numeric_scope_in_cache(local, quote, summary):
+    item = papers(1)[0]
+    item.abstract = quote
+    local.post.return_value.json.return_value = response(1, summary)
+    for _ in range(2):
+        assert analyze(item, Budget()).claims[0].summary == item.abstract
+    assert local.post.call_count == 1
+
+
 def test_local_map_uses_original_method_keys(local):
     rows = records()
     for row in rows:
@@ -173,7 +206,7 @@ def test_local_map_uses_original_method_keys(local):
     tracker = Mock()
     tracker.parse.return_value = local_map()
     output = landscape.synthesize("rag", rows, tracker)
-    assert output.clusters[0].description.evidence == [r.evidence_ids[1] for r in rows]
+    assert output.clusters[0].description.evidence == [rows[i].evidence_ids[1] for i in (0, 1, 4)]
     link = output.inferred_links[0]
     assert link.explanation.evidence == [rows[1].evidence_ids[1], rows[0].evidence_ids[1]]
     assert link.explanation.basis == "interpretation"
@@ -216,11 +249,21 @@ def test_live_benchmark_uses_search_route_and_refreshes(monkeypatch, capsys):
     assert all(r["source"] == "live" and r["status"] == "no_results" for r in reports)
 
 
-@pytest.mark.parametrize("fault", ["missing", "self_link", "one_source"])
+def test_local_map_rejects_one_group_for_every_paper():
+    data = local_map().model_dump()
+    data["clusters"] = data["clusters"][:1]
+    data["clusters"][0]["papers"] = list("ABCDE")
+    with pytest.raises(ValueError, match="clusters"):
+        landscape.LocalMap.model_validate(data)
+
+
+@pytest.mark.parametrize("fault", ["missing", "overlap", "self_link", "one_source"])
 def test_local_map_keeps_evidence_checks(local, fault):
     bad = local_map()
     if fault == "missing":
         bad.clusters[0].papers.pop()
+    if fault == "overlap":
+        bad.clusters[1].papers.append("A")
     if fault == "self_link":
         bad.links[0].source = bad.links[0].target
     if fault == "one_source":
