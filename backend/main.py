@@ -268,7 +268,8 @@ def job_result(job_id: str):
 def library():
     with db.engine.connect() as conn:
         return conn.exec_driver_sql(
-            "SELECT l.id, l.topic, l.query, l.job_id, j.created_at AS searched_at "
+            "SELECT l.id, l.topic, l.query, l.job_id, j.created_at AS searched_at, "
+            "json_array_length(j.result, '$.records') AS paper_count "
             "FROM landscapes l JOIN jobs j ON j.id=l.job_id ORDER BY j.rowid DESC"
         ).mappings().all()
 

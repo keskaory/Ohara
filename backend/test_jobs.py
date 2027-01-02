@@ -84,6 +84,7 @@ def test_submit_returns_before_work_finishes_and_survives_restart(monkeypatch):
         assert client.get("/api/v1/jobs").json()[0]["status"] == "finished"
         saved, = client.get("/api/v1/landscapes").json()
         assert saved["job_id"] == key
+        assert saved["paper_count"] == 5
         data = client.get("/api/v1/landscapes/" + saved["id"]).json()
         assert data == client.get(url + "/result").json()
         assert data["search_id"] == key
