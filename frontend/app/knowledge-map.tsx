@@ -104,9 +104,28 @@ export default function KnowledgeMap({data,open,finding}:Props) {
   const matches = new Set(results.map(p=>p.id));
   const activeSearch = term && focused;
   const command = startingTopic(query);
+  const instruction = term.replace(/^(jarvis|ohara)[,:]?\s+/, "").replace(/[?!.]+$/, "");
+  const actions = [
+    {label:"Next paper", pattern:/^(?:show me (?:the )?)?next(?: paper)?$/, enabled:step>=0 && step<steps.length-1, run:()=>guide(step+1)},
+    {label:"Previous paper", pattern:/^(previous paper|go back|previous)$/, enabled:step>0, run:()=>guide(step-1)},
+    {label:"View paper", pattern:/^(open paper|view paper|show (me )?(the )?evidence)$/, enabled:!!entry, run:()=>open(entry!)},
+    {label:"Reset map", pattern:/^(reset|reset map|zoom out to fit)$/, enabled:true, run:reset},
+  ];
+  const action = actions.find(a=>a.pattern.test(instruction));
 
   async function submit() {
     setNotice("");
+    if(action) {
+      if(!action.enabled) {
+        setNotice("That action isn’t available for this selection.");
+        return;
+      }
+      setFocused(false);
+      setQuery("");
+      search.current?.blur();
+      action.run();
+      return;
+    }
     if(command!==null) {
       if(command && topicKey(command)!==topicKey(data.topic)) {
         try { router.push(await guidedSearch(command)); }
@@ -140,7 +159,19 @@ export default function KnowledgeMap({data,open,finding}:Props) {
     if(flow) requestAnimationFrame(()=>flow.fitView(fit));
   },[initial,flow,setNodes]);
 
+  useEffect(()=>{
+    function focusSearch(e:KeyboardEvent) {
+      if(e.key!=="/" || e.ctrlKey || e.altKey || e.metaKey || document.querySelector("dialog[open]")) return;
+      if(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      e.preventDefault();
+      search.current?.focus();
+    }
+    window.addEventListener("keydown",focusSearch);
+    return ()=>window.removeEventListener("keydown",focusSearch);
+  },[]);
+
   function choose(id:string, center=false) {
+    search.current?.blur();
     setGuiding(false);
     setNotice("");
     select(id);
@@ -203,7 +234,7 @@ export default function KnowledgeMap({data,open,finding}:Props) {
         onNodeDragStart={(_,node)=>{drag.current=node.position;}}
         onNodeDrag={(_,node)=>followCluster(node)}
         onNodeDragStop={()=>{drag.current=null;setHover("");}}
-        onNodeMouseEnter={(_,node)=>setHover(node.id)} onNodeMouseLeave={()=>setHover("")}
+        onNodeMouseEnter={(_,node)=>{if(matchMedia("(hover:hover)").matches)setHover(node.id);}} onNodeMouseLeave={()=>setHover("")}
         onPaneClick={()=>{setFilters(false);setQuery("");}}
         nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodeOrigin={[.5,.5]} fitView fitViewOptions={fit}
         minZoom={.18} maxZoom={2.8} nodesConnectable={false} nodesFocusable={false}
@@ -213,14 +244,15 @@ export default function KnowledgeMap({data,open,finding}:Props) {
       <div className="graph-tools">
         <div className="map-search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false);}}>
           <label><Search/><input ref={search} aria-label="Search map" placeholder="Search or ask Ohara" value={query}
-            onFocus={()=>{setFocused(true);setFilters(false);}}
-            onChange={e=>{setFocused(true);setQuery(e.target.value);}}
-            onKeyDown={e=>{if(e.key==="Enter")submit();}}/></label>
+            onFocus={()=>{setFocused(true);setFilters(false);setNotice("");}}
+            onChange={e=>{setFocused(true);setQuery(e.target.value);setNotice("");}}
+            onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();submit();}}}/></label>
           {focused&&<div className="map-popup">
             {notice&&<p role="alert">{notice}</p>}
             {(!term||command!==null)&&<button onClick={()=>term?submit():guide(0)}>Show me where to start{command?" with "+command:""}</button>}
-            {activeSearch&&command===null&&!results.length&&<p role="status">No matches in this view.</p>}
-            {command===null&&results.map(p=><button key={p.id} onClick={()=>choose(p.id,true)}><i style={{background:p.color}}/>{p.label}</button>)}
+            {action&&<button onClick={submit}>{action.label}</button>}
+            {activeSearch&&!action&&command===null&&!results.length&&<p role="status">No matches in this view.</p>}
+            {!action&&command===null&&results.map(p=><button key={p.id} onClick={()=>choose(p.id,true)}><i style={{background:p.color}}/>{p.label}</button>)}
           </div>}
         </div>
         <button className="filter-toggle" aria-expanded={filters} onClick={()=>setFilters(!filters)}>
@@ -270,7 +302,7 @@ export default function KnowledgeMap({data,open,finding}:Props) {
         </div>}
         <h3>Connections</h3>
         {connections.map((l,i)=><div key={i}>
-          {related(l.source===selected?l.target:l.source,"Inferred · "+l.relation.replaceAll("_"," "))}
+          {related(l.source===selected?l.target:l.source,"Inferred · "+(l.source===selected?"Outgoing":"Incoming")+" · "+l.relation.replaceAll("_"," "))}
           {finding(l.explanation)}
         </div>)}
         {peers.map(p=>related(p.id,"Same cluster"))}

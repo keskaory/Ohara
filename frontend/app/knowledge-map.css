@@ -60,8 +60,8 @@
 .inspector-head { font-size:.93em; }
 .inspector-head button { margin-left:auto; padding:.6rem; align-self:flex-start; }
 .inspector-head i,.map-popup i { width:14px; height:14px; border-radius:50%; flex:none; }
-.inspector h2 { font-size:clamp(1.5rem,2.15vw,2.45rem); margin:.65em 0 .25em; }
-.inspector h3 { font-size:1.6rem; margin:1em 0 .4em; }
+.inspector h2 { font-size:clamp(1.48rem,1.95vw,2.45rem); margin:.5em 0 .25em; }
+.inspector h3 { font-size:1.48rem; margin:.7em 0 .26em; }
 .inspector .finding { font-size:1.1em; }
 .inspector .reason { margin-top:.7rem; }
 .related { justify-content:space-between; width:100%; text-align:left; border-top:1px solid var(--line); font-weight:550; padding:.8em .1em; overflow-wrap:anywhere; }
@@ -69,14 +69,18 @@
 .guide { justify-content:space-between; color:var(--accent); padding-top:.65em; font-size:.9rem; }
 .guide button { padding:.6em 0; font-weight:600; }
 .guide button:disabled { opacity:.5; cursor:default; }
-.view-paper { margin-top:auto; position:sticky; bottom:0; padding:.9em 0; background:var(--page,white); }
+.view-paper { margin-top:auto; position:sticky; bottom:0; padding:.8em 0; background:var(--page,white); border-top:1px solid var(--line); }
+.inspector { scroll-padding-bottom:90px; }
+.inspector .related { padding:.55em 0; }
+.inspector .related small { margin:0; }
+.knowledge .dot-caption { background:color-mix(in srgb, var(--glass), transparent 9%); border-radius:4px; padding:1px 4px; }
 .map-list { font-size:1rem; margin:1.5rem 0; }
 .map-list summary { cursor:pointer; color:var(--accent); margin-bottom:1rem; }
 .large .inspector { font-size:1.2rem; }
 @media(max-width:1000px){.legend{display:none}}
 @media(max-width:800px){
   .knowledge,.knowledge.inspecting { height:auto; grid-template-columns:100%; }
-  .graph-area { height:clamp(450px,63dvh,655px); padding:58px 0 54px; }
+  .graph-area { height:clamp(405px,calc(100dvh - 315px),600px); padding:58px 0 54px; }
   .graph-area .react-flow { overflow:visible!important; }
   .graph-bottom { bottom:6px; }
   .graph-area .react-flow__attribution { bottom:-47px; }
@@ -85,6 +89,20 @@
   .graph-tools { font-size:.85rem; }
   .graph-tools label,.filter-toggle { padding:0 .55rem; }
   .reader:has(.map-tab) { width:93%; }
+  .reader:has(.map-tab) .reader-head { display:grid; grid-template-columns:1fr auto; gap:.5rem; }
+  .reader:has(.map-tab) .reader-head p { font-size:.84rem; }
+  .reader:has(.map-tab) .outline-btn { font-size:.85rem; padding:.5em; }
+  .reader:has(.map-tab) .tabs { gap:0; font-size:.86rem; }
+  .reader:has(.map-tab) .tabs button { font-size:inherit; }
+}
+@media(max-width:500px){
+  .reader:has(.map-tab) .outline-btn { font-size:0; width:42px; height:42px; justify-content:center; }
+  .reader:has(.map-tab) .outline-btn svg { width:19px; height:19px; }
+  .reader:has(.map-tab) .reader-head { grid-template-columns:minmax(0,1fr) auto; }
+  .reader:has(.map-tab) h1 { font-size:min(1.65rem,7vw); }
+  .graph-tools { left:6px; width:calc(100% - 12px); }
+  .filter-toggle { font-size:0; width:42px; justify-content:center; padding:0; }
+  .filter-toggle svg { width:19px; height:19px; }
 }
 @media(prefers-reduced-motion:reduce){
   .knowledge * { animation:none!important; transition:none!important; }

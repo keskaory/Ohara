@@ -86,6 +86,9 @@
   @keyframes lock-on { from { outline-offset:18px; outline-color:transparent; } }
 }
 @media(max-width:560px) {
+  .mast .logo { font-size:min(1.9rem,7.4vw); }
+  .mast { padding:0 3%; }
+  .mast nav>* { width:min(42px,11vw); }
   .mast nav .theme { width:34px; }
   .mast nav { gap:0; }
   .mast nav button:last-child { border:0; padding:0; }
