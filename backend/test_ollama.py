@@ -188,6 +188,8 @@ def test_local_results_keep_scope_and_require_evidence_of_improvement(local):
 @pytest.mark.parametrize("quote,summary", [
     ("The method outperforms the baseline by over 30%.", "The method outperforms the baseline by 30%."),
     ("We tested algorithms on five dimensions.", "We tested five algorithms."),
+    ("The average increase was 12%.", "The increase was 12%."),
+    ("The change was 12%.", "The change was significant at 12%."),
 ])
 def test_local_result_preserves_numeric_scope_in_cache(local, quote, summary):
     item = papers(1)[0]
@@ -205,7 +207,11 @@ def test_local_map_uses_original_method_keys(local):
         row.analysis.claims.append(claim)
     tracker = Mock()
     tracker.parse.return_value = local_map()
+    tracker.parse.return_value.overview = "overview [A, B]."
+    tracker.parse.return_value.clusters[0].description = "a method with [CLS] tokens [A]."
     output = landscape.synthesize("rag", rows, tracker)
+    assert output.overview[0].text == "overview."
+    assert output.clusters[0].description.text == "a method with [CLS] tokens."
     assert output.clusters[0].description.evidence == [rows[i].evidence_ids[1] for i in (0, 1, 4)]
     link = output.inferred_links[0]
     assert link.explanation.evidence == [rows[1].evidence_ids[1], rows[0].evidence_ids[1]]

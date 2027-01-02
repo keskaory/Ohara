@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
@@ -210,6 +211,8 @@ def local_map(topic, records, budget):
             raise ValueError("use each paper letter exactly once across all groups")
 
         def finding(text, labels, basis="interpretation"):
+            # ollama sometimes repeats its temporary paper letters in the prose.
+            text = re.sub(r"\s+\[[A-E](?:,\s*[A-E])*\](?=[.,;:]|$)", "", text)
             return Finding(text=text, basis=basis, evidence=[keys[k] for k in labels])
 
         output = Landscape(

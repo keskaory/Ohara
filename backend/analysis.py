@@ -58,6 +58,10 @@ def preserve_result_scope(summary, quote):
     source, claim = quote.lower(), summary.lower()
     if BOUND.findall(source) != BOUND.findall(claim):
         return quote
+    if NUMBER.search(source) and "average" in source and "average" not in claim:
+        return quote
+    if "significant" in claim and "significant" not in source:
+        return quote
     if not set(COUNT.findall(claim)) <= set(COUNT.findall(source)):
         return quote
     return summary
