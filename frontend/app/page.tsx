@@ -13,7 +13,7 @@ export default async function Home({searchParams}: {searchParams: Promise<{topic
         <p>An AI research assistant that maps related papers from arXiv and suggests what to read first.</p>
       </div>
       <div className="topic-search">
-        <label htmlFor="search">Enter a topic or question, then select Explore.</label>
+        <label htmlFor="search">Enter a topic, then select Explore.</label>
         <SearchBox key={topic} initial={topic}/>
       </div>
     </section>
