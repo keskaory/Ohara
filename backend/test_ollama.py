@@ -252,11 +252,13 @@ def test_benchmark_records_reference_hits_and_evidence(monkeypatch, tmp_path):
     assert loads((tmp_path / "rag.json").read_text())["records"][0]["evidence_ids"] == ["2005.11401:1"]
 
 
-@pytest.mark.parametrize("strategy", ["light", "minilm"])
+@pytest.mark.parametrize("strategy", ["light", "minilm", "balanced"])
 def test_fast_ranking_keeps_analysis_and_validation(strategy, local, monkeypatch):
     monkeypatch.setenv("OHARA_LOCAL_RANKING", strategy)
     pool = papers(40)
     pool[30].title = "a survey of rag"
+    if strategy == "balanced":
+        pool[16].title = "rag: foundations"
     monkeypatch.setattr(main, "retrieve", lambda *_: retrieval.Result(topic="rag", papers=pool))
     monkeypatch.setattr(ranking.encoder, "scores", lambda *_: list(range(40, 0, -1)))
     picks = [dict(number=n, role="method", score=90, reason="compares retrieval") for n in range(1, 8)]
@@ -271,7 +273,13 @@ def test_fast_ranking_keeps_analysis_and_validation(strategy, local, monkeypatch
     for _ in range(2):
         main.research_topic(main.Search(query="rag"))
     selected = build.call_args.args[1]
-    assert len(selected) == 7 and selected[0].paper == pool[0]
+    assert len(selected) == 7
+    if strategy == "balanced":
+        local.post.assert_not_called()
+        assert selected[0].paper == pool[16]
+        assert selected[1].paper == pool[0]
+        return
+    assert selected[0].paper == pool[0]
     if strategy == "light":
         assert local.post.call_count == 3
         payload = loads(local.post.call_args.kwargs["json"]["messages"][1]["content"])

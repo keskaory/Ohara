@@ -1,6 +1,5 @@
 import os
 import re
-from itertools import islice
 from time import perf_counter
 from typing import Literal
 
@@ -11,9 +10,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.budget import Budget, BudgetError
-from backend.curator import Recommendation, curate, quick_picks, redundant
+from backend.curator import Recommendation, curate, direct_picks, quick_picks
 from backend import db, encoder, models, research
-from backend.ranking import MIN_SCORE, semantic_order, shortlist
+from backend.ranking import semantic_order, shortlist
 from backend.retrieval import Result, retrieve
 
 app = FastAPI(title="Ohara")
@@ -87,17 +86,16 @@ def run_ranking(request: Search, budget: Budget, strategy="full") -> Ranking:
     started = perf_counter()
     try:
         ranked = semantic_order(result.topic, result.papers)
-        if strategy == "minilm":
-            seen = []
-            matches = (c for c in ranked if c.score >= MIN_SCORE and not redundant(c.paper.abstract, seen))
-            candidates = list(islice(matches, 7))
-        else:
-            candidates = shortlist(ranked, compact=strategy == "light")
     except encoder.EncoderError as exc:
         raise HTTPException(503, "Could not load or run MiniLM.") from exc
 
     mode = "local" if result.papers else "skipped"
-    if candidates and strategy != "minilm" and models.enabled():
+    direct = strategy in ("minilm", "balanced")
+    candidates = (direct_picks(result.topic, ranked, balanced=strategy == "balanced") if direct
+                  else shortlist(ranked, compact=strategy == "light"))
+    if direct:
+        papers = candidates
+    elif candidates and models.enabled():
         try:
             select = quick_picks if strategy == "light" else curate
             papers = select(result.topic, candidates, budget)
@@ -131,8 +129,8 @@ def research_topic(request: Search) -> research.Research:
     strategy = "full"
     if models.provider() == "ollama":
         strategy = os.getenv("OHARA_LOCAL_RANKING", "full")
-        if strategy not in ("full", "light", "minilm"):
-            raise models.ModelError("Set OHARA_LOCAL_RANKING to full, light or minilm.")
+        if strategy not in ("full", "light", "minilm", "balanced"):
+            raise models.ModelError("Set OHARA_LOCAL_RANKING to full, light, minilm or balanced.")
     ranking = run_ranking(request, budget, strategy)
     if not ranking.papers:
         return research.Research(

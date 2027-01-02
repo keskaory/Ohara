@@ -146,3 +146,40 @@ def test_duplicate_abstract_across_batches(monkeypatch, position):
     monkeypatch.setattr(curator, "review_batch", review)
     picks = curator.curate("rag", candidates)
     assert [p.paper for p in picks] == [p for p in pool if p != pool[position]]
+
+
+def test_balanced_picks_reserve_early_work_and_overview():
+    pool = papers(14)
+    pool[0].title = "survey of unrelated work"
+    pool[1].title = "earlier work on image retrieval"
+    pool[2].title = "an overview of image retrieval"
+    pool[3].title = "image retrieval: an embedding approach"
+    pool[4].title = "benchmarking image retrieval"
+    ranked = [ranking.Candidate(paper=p, score=score, reason="match") for p, score in
+              zip(pool, [3, 7, 7, 7, 7] + [10] * 9)]
+    ranked.sort(key=lambda c: -c.score)
+    picks = curator.direct_picks("image retrieval", ranked, balanced=True)
+    assert [p.paper for p in picks] == [pool[i] for i in (2, 1, 3, 4, 5, 6, 7)]
+    assert picks[0].role == "survey" and picks[3].role == "evaluation"
+
+
+@pytest.mark.parametrize("balanced", [True, False])
+def test_direct_picks_skip_weak_and_repeated_abstracts(balanced):
+    pool = papers(4)
+    pool[0].abstract = pool[1].abstract = " ".join(str(i) for i in range(20))
+    ranked = [ranking.Candidate(paper=p, score=score, reason="match")
+              for p, score in zip(pool, [9, 8, 5, 2])]
+    assert [p.paper for p in curator.direct_picks("topic", ranked, balanced=balanced)] == [pool[0], pool[2]]
+    assert not curator.direct_picks("topic", [], balanced=balanced)
+
+
+def test_reserved_slots_keep_topic_qualifiers():
+    pool = papers(4)
+    pool[0].title = "review of large models"
+    pool[1].title = "scaling large models"
+    pool[2].title = "survey of small models"
+    pool[3].title = "training small models"
+    ranked = [ranking.Candidate(paper=p, score=7, reason="match") for p in pool]
+    picks = curator.direct_picks("small models", ranked, balanced=True)
+    assert [p.paper for p in picks[:2]] == pool[2:]
+    assert curator.title_terms("diffusion policies") == curator.title_terms("diffusion policy")

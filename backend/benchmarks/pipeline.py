@@ -82,6 +82,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="refresh arxiv instead of using pinned papers")
     parser.add_argument("--output", type=Path, help="save research responses for evidence review")
-    parser.add_argument("--ranking", choices=["full", "light", "minilm"], default="full")
+    parser.add_argument("--ranking", choices=["full", "light", "minilm", "balanced"], default="full")
     args = parser.parse_args()
     run(args.live, args.output, args.ranking)

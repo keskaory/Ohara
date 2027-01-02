@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from backend import models
 from backend.analysis import generate
 from backend.budget import Budget
-from backend.ranking import Candidate
+from backend.ranking import MIN_SCORE, Candidate
 
 Score = Annotated[int, Field(ge=0, le=100, strict=True)]
 Role = Literal["survey", "foundation", "method", "improvement", "evaluation", "application", "emerging"]
@@ -74,6 +74,48 @@ def redundant(abstract, seen):
         return True
     seen.append(phrases)
     return False
+
+
+def title_terms(text):
+    # allow plural titles such as "policies" for a query about "policy".
+    return {re.sub(r"ies$", "y", word).removesuffix("s") for word in re.findall(r"\w+", text.casefold())}
+
+
+def direct_picks(topic, ranked, *, balanced):
+    eligible = [c for c in ranked if c.score >= MIN_SCORE]
+    seen, selected = [], {}
+
+    def take(pool, reason=None, role=None, count=1):
+        for c in pool:
+            key = c.paper.arxiv_id
+            if key in selected or redundant(c.paper.abstract, seen):
+                continue
+            selected[key] = Recommendation(paper=c.paper, score=c.score, reason=reason or c.reason, role=role)
+            count -= 1
+            if not count:
+                break
+
+    if balanced and eligible:
+        # keep weak matches out of the reserved slots even on broad searches.
+        strong = [c for c in eligible if c.score >= eligible[0].score * 0.6]
+        terms = title_terms(topic)
+        matching = [c for c in strong if terms and terms <= title_terms(c.paper.title)]
+        dated = sorted(matching, key=lambda c: c.paper.published)
+        overview = re.compile(r"\b(survey|review|tutorial|overview|introduction)\b", re.I)
+        studies = [c for c in dated if not overview.search(c.paper.title)]
+        take((c for c in dated if overview.search(c.paper.title)),
+             "early overview among the stronger matches", "survey")
+        take(studies, "early study among the stronger matches")
+        heading = topic.casefold().replace("-", " ") + ":"
+        take((c for c in studies if c.paper.title.casefold().replace("-", " ").startswith(heading)),
+             "names the topic directly in the title")
+        take((c for c in matching if not overview.search(c.paper.title)
+              and re.search(r"\b(benchmark\w*|evaluation|evaluating|assessment)\b", c.paper.title, re.I)),
+             "compares or evaluates approaches", "evaluation")
+        take((c for c in strong if not overview.search(c.paper.title)), count=5 - len(selected))
+
+    take(eligible, count=7 - len(selected))
+    return list(selected.values())
 
 
 def curate(topic: str, candidates: list[Candidate], budget: Budget | None = None) -> list[Recommendation]:
