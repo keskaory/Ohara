@@ -1,3 +1,5 @@
+import asyncio
+import json
 import logging
 import os
 import re
@@ -7,8 +9,9 @@ from functools import partial
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
@@ -29,6 +32,10 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Ohara", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_methods=["GET", "POST"], allow_headers=["Last-Event-ID"],
+)
 
 
 @app.exception_handler(models.ModelError)
@@ -213,6 +220,37 @@ def job_status(job_id: str):
     if not row:
         raise HTTPException(404, "Unknown job.")
     return {**row, "events": jobs.events(job_id)}
+
+
+@app.get("/api/v1/jobs/{job_id}/events", response_class=StreamingResponse)
+def job_events(job_id: str, last_event_id: int = Header(0, ge=0)):
+    history = jobs.events(job_id)
+    if not history:
+        raise HTTPException(404, "Unknown job.")
+    if last_event_id > history[-1].id:
+        raise HTTPException(400, "Event cursor is ahead of the job.")
+    if last_event_id == history[-1].id and history[-1].status in ("finished", "failed"):
+        return Response(status_code=204)
+
+    async def stream():
+        rows = [row for row in history if row.id > last_event_id]
+        cursor = last_event_id
+        idle = 0
+        while True:
+            for row in rows:
+                cursor = row.id
+                yield f"id: {cursor}\ndata: {json.dumps(dict(row))}\n\n"
+                if row.status in ("finished", "failed"):
+                    return
+            idle = 0 if rows else idle + 1
+            if idle == 30:
+                yield ": keep-alive\n\n"
+                idle = 0
+            await asyncio.sleep(0.5)
+            rows = await asyncio.to_thread(jobs.events, job_id, cursor)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/v1/jobs/{job_id}/result", response_model=research.Research)
