@@ -32,7 +32,9 @@ async def budget_error(request: Request, exc: BudgetError):
 def health():
     try:
         with db.engine.connect() as connection:
-            connection.exec_driver_sql("SELECT id FROM landscapes LIMIT 0")
+            connection.exec_driver_sql("SELECT id, query, job_id FROM landscapes LIMIT 0")
+            connection.exec_driver_sql("SELECT id, status, result FROM jobs LIMIT 0")
+            connection.exec_driver_sql("SELECT job_id, stage, papers FROM job_events LIMIT 0")
             connection.exec_driver_sql("SELECT query, result, fetched_at FROM retrievals LIMIT 0")
             connection.exec_driver_sql("SELECT key, result FROM model_cache LIMIT 0")
             connection.exec_driver_sql("SELECT search_id, cost_nano_usd FROM api_usage LIMIT 0")
