@@ -43,8 +43,8 @@ export default function SearchBox({initial = ""}: {initial?: string}) {
         onInput={e=>e.currentTarget.setCustomValidity("")} pattern=".*\S.*"/>
       <button className="primary" disabled={busy}>{busy ? "Starting…" : "Explore"}</button>
     </form>
-    {error && <p className="error" role="alert">{error}</p>}
-    <div className="suggest"><span>Try</span>{["Diffusion policy","Graph neural networks","AI agents"].map(t=>
+    <div className="suggest">{error && <p className="error" role="alert">{error}</p>}
+    <span>Try</span>{["Diffusion policy","Graph neural networks","AI agents"].map(t=>
       <button key={t} disabled={busy} onClick={()=>submit(t)}>{t}</button>)}</div>
   </>;
 }

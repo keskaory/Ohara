@@ -22,11 +22,11 @@ export default function Header() {
   }, []);
 
   return <header className="mast">
-    <Link className="logo" href="/">
+    <Link className="logo" href="/" aria-label="Ohara home">
       <svg viewBox="0 0 58 50" aria-hidden="true" fill="currentColor">
         <path d="M29 46V18M29 37 14 20M29 36 45 17M29 32 6 31M29 31 53 29M29 20 22 7M29 20 36 5" stroke="currentColor" strokeWidth="2" fill="none"/>
         {[[29,46],[14,20],[45,17],[6,31],[53,29],[22,7],[36,5],[29,19]].map(([x,y])=><circle key={x+":"+y} cx={x} cy={y} r="3.6"/>)}
-      </svg>Ohara
+      </svg><span>Ohara</span>
     </Link>
     <nav aria-label="Main">
       <Link href="/#search" aria-label="New search" onClick={() => document.getElementById("search")?.focus()}><Plus/><span>New search</span></Link>
@@ -34,8 +34,8 @@ export default function Header() {
       <button className="theme" aria-label={night?"Use light theme":"Use night theme"} onClick={()=>{
         theme(!night);
         localStorage.setItem("ohara-theme",night?"light":"night");
-      }}>{night?<Sun/>:<Moon/>}</button>
-      <button aria-label="Settings" onClick={() => dialog.current?.showModal()}><Settings/></button>
+      }}>{night?<Sun/>:<Moon/>}<span>{night?"Light mode":"Night mode"}</span></button>
+      <button aria-label="Settings" onClick={() => dialog.current?.showModal()}><Settings/><span>Settings</span></button>
     </nav>
     <dialog ref={dialog} aria-label="Settings" className="settings">
       <div className="flex justify-between items-center"><h2>Settings</h2><button aria-label="Close settings" onClick={()=>dialog.current?.close()}><X/></button></div>

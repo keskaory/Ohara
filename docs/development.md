@@ -14,7 +14,15 @@ open [Ohara](http://127.0.0.1:3000), type a topic and hit **Explore**. the four 
 
 i usually start with the first paper on the reading path. click a citation in the overview to see the exact passage in the abstract. **Esc** closes the paper and takes you back to where you were. **Papers** lets you filter by research direction, title, author or arXiv id.
 
-**Knowledge map** lists the groups, papers and inferred connections for now. the interactive graph comes next. the diagram on the RAG overview is a fixed illustration of the process.
+## finding a starting point
+
+try `show me where to start with RAG` on the home page. Ohara looks for a matching saved topic first. if it can't find one, it starts a search. when the reading path is ready, the map opens on the first paper and explains why it's worth reading.
+
+press `/` on the map to search for a paper, author or cluster. i also use `next paper`, `previous paper`, `show me the evidence` and `reset map`. these are typed shortcuts. they don't need a separate model call.
+
+drag a cluster to move its papers together. the solid lines show which papers belong to each group. a dashed line is a connection Ohara inferred from the abstracts. click a paper to see the explanation and the supporting passages when available. closing the paper keeps the map where you left it.
+
+**Browse map as a list** shows the same groups and links without the graph. switch between night and light mode in the top bar. the diagram on the RAG overview is a fixed illustration of the process.
 
 ## testing retrieval from the [API docs](http://127.0.0.1:8000/docs)
 

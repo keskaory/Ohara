@@ -1,4 +1,5 @@
 import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
 import "@fontsource-variable/source-serif-4/standard.css";
 import "./globals.css";
 import "./night.css";
