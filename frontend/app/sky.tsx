@@ -14,21 +14,16 @@ function along({a,b,c,d}:Fiber, t:number) {
   };
 }
 
+type Touch = Point & {power:number; wave:Point & {start:number}};
+
 function landscape(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const dpr = Math.min(devicePixelRatio, 2);
-  const still = document.createElement("canvas");
-  still.width = canvas.width = w*dpr;
-  still.height = canvas.height = h*dpr;
-  const ink = still.getContext("2d")!;
-  const width = w<600 ? w*1.02 : w*.92;
-  const sx=width/1400, sy=h/900;
-  const top=h*.075, heightScale=sy*.91;
-
-  // draw the branching filaments once. only the traveling signals need a frame loop.
-  ink.scale(dpr,dpr);
-  ink.translate(w/2,top);
-  ink.scale(sx,heightScale);
+  canvas.width = w*dpr;
+  canvas.height = h*dpr;
+  ctx.scale(dpr,dpr);
+  const sx=w/1460, sy=h/900;
+  const scale=Math.min(1.25,Math.sqrt(sx*sy));
   let seed = 195;
   function rand() {
     seed = seed*16807 % 2147483647;
@@ -36,128 +31,91 @@ function landscape(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
   }
   const jitter=(r:number)=>(rand()-.5)*r*2;
   const {sin,cos,PI}=Math;
-  const signals: {path:Fiber; speed:number; offset:number; size:number}[] = [];
-  const tips: Point[] = [];
-  const joints: Point[] = [];
+  const strands: Fiber[][] = [[],[],[]];
+  const leaves: (Point & {size:number; phase:number})[] = [];
+  const signals: {path:Fiber; speed:number; offset:number}[] = [];
 
-  function stroke(path:Fiber) {
-    const {a,b,c,d}=path;
-    ink.beginPath();
-    ink.moveTo(a.x,a.y);
-    ink.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);
-    ink.stroke();
-  }
-
-  function branch(a:Point,d:Point,thickness:number,lean:number,root=false) {
-    const dx=d.x-a.x,dy=d.y-a.y;
-    const path={a,b:{x:a.x+dx*.16+lean,y:a.y+dy*.52},
-      c:{x:d.x-dx*.32-lean,y:d.y-dy*.13},d};
-    const spread=thickness*(root?1.95:2.25);
-    const fibers=Math.ceil(thickness*3.5)+(root?2:6);
-    for(let i=0;i<fibers;i++){
-      const side=jitter(thickness);
-      const strand={
-        a:{x:a.x+side,y:a.y+jitter(thickness*.3)},
-        b:{x:path.b.x+side+jitter(spread),y:path.b.y+jitter(spread)+(root?jitter(18):0)},
-        c:{x:path.c.x+side*.6+jitter(spread),y:path.c.y+jitter(spread)+(root?jitter(22):0)},
-        d:{x:d.x+side*.43,y:d.y+jitter(thickness*.2)},
-      };
-      ink.strokeStyle=rand()<.24?"#5ae2e9":"#e2f8ff";
-      ink.lineWidth=.38+rand()*.6;
-      ink.globalAlpha=(.12+rand()*.34)*(root ? .56 : .93);
-      stroke(strand);
-      if(i===0 || (i%9===1&&thickness>6)) {
-        signals.push({path:strand,speed:(.12+rand()*.32)*(root?-1:1),offset:rand(),size:rand()*1.5+.7});
+  // keep a common spine for each bundle so the light follows the wood as it bends.
+  function limb(a:Point,bx:number,by:number,cx:number,cy:number,x:number,y:number,r:number,twig=false) {
+    const path={a,b:{x:bx,y:by},c:{x:cx,y:cy},d:{x,y}};
+    const count=Math.ceil(r*2.2);
+    for(let i=0;i<count;i++) {
+      const drift=jitter(r);
+      const spread=i%5===0 ? r*3.8 : r*1.4;
+      strands[i%7===0 ? 2 : i%3===0 ? 1 : 0].push({
+        a:{x:a.x+drift,y:a.y+jitter(r*.4)},
+        b:{x:bx+drift+jitter(spread),y:by+jitter(spread)},
+        c:{x:cx+drift*.6+jitter(spread),y:cy+jitter(spread)},
+        d:{x:x+drift*.48,y:y+jitter(r*.28)},
+      });
+    }
+    if(r>2 || rand()<.12) signals.push({path,speed:.16+rand()*.34,offset:rand()});
+    if(!twig && r>=6 && a.y<690) {
+      const side=x>a.x ? 1 : -1;
+      for(let i=0;i<4;i++) {
+        const t=.28+i*.18+jitter(.07);
+        const angle=(i===1 ? .55 : -.91)+jitter(.55);
+        spray(along(path,t),side===1 ? angle : PI-angle,44+rand()*48,3);
       }
     }
-    if(thickness>3) joints.push(d);
+    return path.d;
   }
 
-  function fork(start:Point,angle:number,length:number,depth:number) {
-    const end={x:start.x+cos(angle)*length,y:start.y+sin(angle)*length*.78};
-    branch(start,end,1.15**depth*depth*.55+.35,jitter(length*.18));
-    if(!depth) {
-      tips.push(end);
-      return;
-    }
-    const tilt=jitter(.18);
-    for(const side of [-1,1]) {
-      fork(end,angle+side*(.35+rand()*.43)+tilt,length*(.59+rand()*.22),depth-1);
-    }
-  }
-
-  const base={x:0,y:781};
-  const heart={x:-12,y:548};
-  const crown={x:15,y:362};
-  branch(base,heart,38,-35);
-  branch(heart,crown,21,24);
-  branch(crown,{x:-9,y:210},11,-22);
-  for(const side of [-1,1]){
-    for(let j=0;j<11;j++){
-      const x=side*(85+rand()*555);
-      const foot={x:x*.37,y:792+jitter(32)};
-      const end={x,y:806+rand()*105};
-      branch({x:jitter(19),y:696+rand()*64},foot,3+rand()*5,side*jitter(30),true);
-      branch(foot,end,2+rand()*2,jitter(59),true);
-      for(let k=0;k<4;k++) {
-        branch(end,{x:x+side*rand()*160,y:end.y+jitter(58)},.65,jitter(24),true);
+  function spray(a:Point,angle:number,len:number,depth:number) {
+    const bend=jitter(.52);
+    const end=limb(a,a.x+cos(angle)*len*.48,a.y+sin(angle)*len*.42,
+      a.x+cos(angle+bend)*len*.72,a.y+sin(angle+bend)*len*.63,
+      a.x+cos(angle+bend*.65)*len,a.y+sin(angle+bend*.65)*len*.88,
+      .4+depth**2*.28,true);
+    if(depth) {
+      spray(end,angle+bend*.6-.12,len*(.62+rand()*.3),depth-1);
+      spray(end,angle+(rand()<.5 ? -1 : 1)*(.44+rand()*.82),len*(.42+rand()*.36),depth-1);
+    } else {
+      leaves.push({...end,size:1+rand()**3*2.4,phase:rand()*PI*2});
+      for(let i=0;i<6;i++) {
+        const span=rand()**1.5*62;
+        leaves.push({x:end.x+jitter(span),y:end.y+jitter(span*.65),size:.45+rand(),phase:rand()*PI*2});
       }
     }
-
-    const limb={x:side*315,y:543+jitter(24)};
-    branch({x:0,y:637},limb,10,side*16);
-    fork(limb,side===1?-.23:PI+.23,130,4);
-    fork(limb,side===1 ? .7 : PI-.7,85,3);
-
-    // each bough has its own silhouette, with fine subdivisions at the perimeter.
-    const routes=[
-      [heart, 202,448, 420,409, -.16,100],
-      [heart, 158,387, 400,300, -.42,114],
-      [crown, 159,295, 304,196, -.62,92],
-      [crown, 74,225, 140,131, -1.18,64],
-      [{x:-9,y:210}, 30,168, 42,129, -1.42,46],
-    ] as const;
-    routes.forEach(([origin,x,y,u,v,angle,length],i)=>{
-      const elbow={x:side*x+jitter(17),y:y+jitter(16)};
-      const tip={x:side*u+jitter(16),y:v+jitter(23)};
-      branch(origin,elbow,13-i*1.9,-side*20);
-      branch(elbow,tip,8-i,jitter(32));
-      fork(tip,side===1?angle:PI-angle,length,4);
-      fork(elbow,side===1?angle-.83:PI-angle+.83,length*.87,3);
-      fork(tip,side===1?angle+.9:PI-angle-.9,length*.81,3);
-    });
   }
 
-  for (const side of [-1,1]) {
-    const shoulder={x:side*290,y:258+jitter(20)};
-    branch({x:side*115,y:402},shoulder,5,side*55);
-    fork(shoulder,side===1 ? -1.21 : PI+1.21,92,4);
-    fork(shoulder,side===1 ? -.55 : PI+.55,72,4);
-  }
-  for(const p of tips){
-    for(let j=0;j<22;j++){
-      const q=tips[Math.floor(rand()*tips.length)];
-      if(Math.hypot(p.x-q.x,p.y-q.y)>166) continue;
-      ink.lineWidth=.6;
-      ink.globalAlpha=.24;
-      ink.strokeStyle="#bbdbe9";
-      stroke({a:p,b:{x:p.x+jitter(45),y:p.y+jitter(35)},c:q,d:q});
+  // draw the long gestures by hand, then grow smaller forks from their tips.
+  const base={x:-48,y:767};
+  const split=limb(base,-88,683,77,658,9,531,39);
+  const high=limb(split,-22,438,-128,426,-109,305,20);
+  const peak=limb(high,-88,218,-167,206,-221,175,9);
+  spray(peak,-2.81,88,4);
+  spray(peak,-1.96,45,3);
+  spray(limb(high,-77,218,23,220,32,146,6),-1.1,43,3);
+  const left=limb(split,-89,496,-257,530,-355,402,18);
+  const elbow=limb(left,-403,334,-394,268,-493,245,9);
+  spray(elbow,-2.77,83,4);
+  spray(elbow,-1.47,57,3);
+  spray(limb(left,-457,387,-492,438,-593,370,7),-2.67,53,4);
+  spray(limb(left,-416,365,-290,348,-337,253,5),-1.93,62,4);
+  spray(limb({x:-6,y:650},-160,555,-397,681,-523,520,11),-2.94,74,4);
+  const right=limb(split,143,429,324,503,427,325,17);
+  spray(limb(right,472,254,518,286,572,225,8),-.84,74,4);
+  spray(right,-1.42,87,4);
+  const arch=limb(high,8,277,91,149,235,186,11);
+  spray(arch,-.47,85,4);
+  spray(arch,.57,60,3);
+  const low=limb({x:24,y:601},144,540,354,654,497,501,13);
+  spray(low,-.22,87,4);
+  spray(limb(low,541,451,506,405,562,365,5),-.63,53,3);
+  spray(limb(low,542,482,545,563,601,548,4),.24,49,3);
+
+  for(const side of [-1,1]) {
+    for(let i=0;i<8;i++) {
+      const x=side*(100+rand()*386);
+      const y=766+rand()*85;
+      const foot=limb({x:-30+jitter(13),y:694+rand()*47},-88,816,x*.45,735+jitter(48),x,y,3+rand()*7);
+      for(let j=0;j<3;j++) {
+        const end=limb(foot,x+side*36,y+jitter(42),x+side*81,y+jitter(50),
+          x+side*(60+rand()*94),y+jitter(35)+16,1+rand()*2);
+        spray(end,side===1 ? .28 : PI-.28,44+rand()*45,2);
+      }
     }
-    ink.globalAlpha=.35+rand()*.56;
-    ink.fillStyle=rand()>.33?"#70f7f1":"#e5f9ff";
-    const size=1+rand()**3*4;
-    ink.fillRect(p.x-size/2,p.y-size/2,size,size);
-  }
-  for(const p of joints) {
-    const r=2+rand()*5;
-    ink.globalAlpha=.95;
-    ink.fillStyle="#081820";
-    ink.strokeStyle="#87eded";
-    ink.lineWidth=1;
-    ink.beginPath();
-    ink.arc(p.x,p.y,r,0,PI*2);
-    ink.fill();
-    ink.stroke();
   }
 
   const pulse=document.createElement("canvas");
@@ -165,28 +123,63 @@ function landscape(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
   const light=pulse.getContext("2d")!;
   const halo=light.createRadialGradient(24,24,0,24,24,24);
   halo.addColorStop(0,"#ffffff");
-  halo.addColorStop(.1,"#bfffff");
+  halo.addColorStop(.12,"#bfffff");
   halo.addColorStop(.25,"#50ecff83");
   halo.addColorStop(1,"#00bcff00");
   light.fillStyle=halo;
   light.fillRect(0,0,48,48);
-  ctx.scale(dpr,dpr);
-  return (time:number,dx:number,dy:number)=>{
-    ctx.clearRect(0,0,w,h);
-    ctx.save();
-    ctx.translate(dx*9,dy*5);
-    ctx.drawImage(still,0,0,w,h);
-    ctx.translate(w/2,0);
-    ctx.globalCompositeOperation="lighter";
-    for (const {path,speed,offset,size} of signals) {
-      const t=(time*speed+offset)%1;
-      const progress=t<0?t+1:t;
-      const p=along(path,progress);
-      const r=size*(w<600?2.7:5);
-      ctx.globalAlpha=sin(PI*progress)**2;
-      ctx.drawImage(pulse,p.x*sx-r,top+p.y*heightScale-r,r*2,r*2);
+
+  const reach=Math.min(185,w*.28);
+  return (time:number,touch:Touch)=>{
+    const age=time-touch.wave.start;
+    function bend(p:Point) {
+      const x=w/2+p.x*sx, y=p.y*sy;
+      const sway=Math.max(0,1-p.y/730);
+      const wind=sin(time*1.15+p.x*.008+p.y*.01)+.5*sin(time*1.87+p.x*.017);
+      const dx=touch.x-x, dy=touch.y-y;
+      const pull=touch.power*Math.max(0,1-(dx*dx+dy*dy)/(reach*reach))**2;
+      const rx=x-touch.wave.x, ry=y-touch.wave.y;
+      const dist=age<1.55 ? Math.sqrt(rx*rx+ry*ry) : 0;
+      const wave=Math.max(0,1-age/1.55)*Math.max(0,1-Math.abs(dist-age*Math.max(600,w*.58))/120)**2;
+      const push=wave*40/(dist+40);
+      return {
+        x:x+scale*sway*wind*13+dx*pull*.62+rx*push,
+        y:y+scale*sway*6*cos(time+p.x*.013)+dy*pull*.62+ry*push,
+        glow:pull*.65+wave,
+      };
     }
-    ctx.restore();
+    ctx.clearRect(0,0,w,h);
+    const colors=["#b6ecf932","#71dae660","#efffff86"];
+    ctx.lineWidth=Math.max(.5,.77*scale);
+    strands.forEach((group,i)=>{
+      ctx.beginPath();
+      for(const path of group) {
+        const a=bend(path.a), b=bend(path.b), c=bend(path.c), d=bend(path.d);
+        ctx.moveTo(a.x,a.y);
+        ctx.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);
+      }
+      ctx.strokeStyle=colors[i];
+      ctx.stroke();
+    });
+    ctx.fillStyle="#a5f6ff";
+    for(const leaf of leaves) {
+      const {x,y,glow}=bend(leaf);
+      const r=leaf.size*scale;
+      ctx.globalAlpha=Math.min(1,.57+.27*sin(time*1.4+leaf.phase)+glow);
+      ctx.fillRect(x-r/2,y-r/2,r,r);
+      if(leaf.size>2 || glow>.12 && leaf.size>1) {
+        const s=r*(3.6+glow*4);
+        ctx.drawImage(pulse,x-s,y-s,s*2,s*2);
+      }
+    }
+    for(const {path,speed,offset} of signals) {
+      const t=(time*speed+offset)%1;
+      const {x,y,glow}=bend(along(path,t));
+      const r=(10+glow*16)*scale;
+      ctx.globalAlpha=sin(PI*t)**2;
+      ctx.drawImage(pulse,x-r,y-r,r*2,r*2);
+    }
+    ctx.globalAlpha=1;
   };
 }
 
@@ -194,7 +187,7 @@ export default function Sky() {
   const ref = useRef<HTMLCanvasElement>(null);
   const [paused,setPaused] = useState(false);
   const elapsed = useRef(0);
-  const offset = useRef({x:0,y:0});
+  const pointer = useRef({x:0,y:0,power:0,wave:{x:0,y:0,start:-2}});
 
   useEffect(()=>{
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -209,16 +202,21 @@ export default function Sky() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     let frame = 0, last = 0, visible = false;
-    let dx = offset.current.x, dy = offset.current.y, targetX = 0, targetY = 0;
+    const touch = pointer.current;
+    const intro = canvas.parentElement!;
+    let target:Point | null = null;
     let paint = landscape(canvas,ctx);
 
     function tick(now: number) {
       if (now-last >= 32) {
         elapsed.current += Math.min(64,now-last)/1000;
         last = now;
-        dx += (targetX-dx)*.09;
-        dy += (targetY-dy)*.09;
-        paint(elapsed.current,dx,dy);
+        touch.power += ((target ? 1 : 0)-touch.power)*.16;
+        if (target) {
+          touch.x += (target.x-touch.x)*.28;
+          touch.y += (target.y-touch.y)*.28;
+        }
+        paint(elapsed.current,touch);
       }
       frame = requestAnimationFrame(tick);
     }
@@ -231,12 +229,19 @@ export default function Sky() {
     }
     function move(event: PointerEvent) {
       if (!visible || paused) return;
-      targetX = event.clientX/innerWidth*2-1;
-      targetY = event.clientY/innerHeight*2-1;
+      const rect = canvas.getBoundingClientRect();
+      target = {x:event.clientX-rect.left,y:event.clientY-rect.top};
+      if (touch.power<.01) Object.assign(touch,target);
+      if (event.type === "pointerdown" && !(event.target as Element).closest("a,button,input,label")) {
+        touch.wave = {...target,start:elapsed.current};
+      }
+    }
+    function leave() {
+      target = null;
     }
     const resize = new ResizeObserver(()=>{
       paint = landscape(canvas,ctx);
-      paint(elapsed.current,dx,dy);
+      paint(elapsed.current,touch);
     });
     const viewport = new IntersectionObserver(([entry])=>{
       visible = entry.isIntersecting;
@@ -244,14 +249,19 @@ export default function Sky() {
     });
     resize.observe(canvas);
     viewport.observe(canvas);
-    window.addEventListener("pointermove",move);
+    intro.addEventListener("pointermove",move);
+    intro.addEventListener("pointerdown",move);
+    intro.addEventListener("pointerleave",leave);
+    intro.addEventListener("pointercancel",leave);
     document.addEventListener("visibilitychange",update);
     return ()=>{
-      offset.current = {x:dx,y:dy};
       cancelAnimationFrame(frame);
       resize.disconnect();
       viewport.disconnect();
-      window.removeEventListener("pointermove",move);
+      intro.removeEventListener("pointermove",move);
+      intro.removeEventListener("pointerdown",move);
+      intro.removeEventListener("pointerleave",leave);
+      intro.removeEventListener("pointercancel",leave);
       document.removeEventListener("visibilitychange",update);
     };
   },[paused]);
