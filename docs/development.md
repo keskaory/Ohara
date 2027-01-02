@@ -158,6 +158,28 @@ all three returned five papers and a five-step path. diffusion policy needed one
 
 i'm keeping this opt-in. GNN and diffusion policy each ended up in one big group. all 67 quotes matched the abstracts, but only 9 of 15 claims passed the same spot check as above. one GNN result claimed better robustness when the quote only said the authors ran an evaluation. another claim dropped "the majority of" from a result on D4RL tasks.
 
+## checking the claims and groups
+
+one GNN paper said the authors wanted a more robust classifier. Ohara said they'd built one. the quote was real. the conclusion went further than the quote.
+
+on local runs gemma now picks a sentence before writing the claim. Ohara drops some unsupported comparisons and checks the wording around numbers. if "over 30%" turns into "30%", it keeps the original sentence. same idea if five evaluation dimensions turn into five algorithms. the benchmark counts exact copies in `verbatim_summaries`.
+
+i ran the same `balanced` command again. same 15 papers, no cached model answers or live arXiv requests.
+
+| topic | before | after | group sizes |
+| --- | ---: | ---: | --- |
+| RAG | 67.03s | 61.08s | 2 + 3 |
+| GNN | 71.12s | 55.46s | 2 + 3 |
+| diffusion policy | 64.66s | 59.18s | 3 + 2 |
+
+the median went from 67.03s to 59.18s. all three runs returned five reading steps with no retries. that's one timed pass per topic on this version.
+
+all 80 quotes matched the abstracts. on the same one-claim-per-paper check, 14 of 15 had support, up from 9. two of the 14 were verbatim sentences. i counted the GNN survey as a miss because summarizing evaluation resources doesn't mean the authors supply them. this checks support, not whether gemma picked the right label. it still called an experiment setup a result.
+
+i split the five papers into two reading groups and check that each paper appears exactly once. `group_sizes` shows the split. the labels still need work. one GNN group named after Boolean satisfiability also included a paper about communication between nodes. i wouldn't take those groups as a taxonomy of the field.
+
+i used these same searches to tune the checks. i still want to review 50 analyses on fresh papers before calling this ready for release.
+
 ## what a search costs
 
 local searches cost $0 in API fees. for OpenAI, i set the default budget to $0.10 per API request. planning, ranking, analysis, synthesis and the reading path all share it. change `MAX_SEARCH_COST_USD` in `.env` to adjust it. zero blocks new paid calls. a new request gets a fresh budget. the research response includes the search ID and an estimated cost in dollars.
