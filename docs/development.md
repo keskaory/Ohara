@@ -20,6 +20,33 @@ open `POST /api/v1/retrieval`, click **Try it out** and paste this in.
 
 `diffusion policy learning` and `gnn` work too. if Ohara asks what you meant, run it again with a more specific topic.
 
+## running a search in the background
+
+i use `POST /api/v1/jobs` when i want to see progress. the old `/research` route still waits for the whole search. with both servers running, try this in PowerShell.
+
+```powershell
+$api = 'http://127.0.0.1:8000/api/v1'
+$job = Invoke-RestMethod "$api/jobs" -Method Post -ContentType 'application/json' -Body '{"query":"rag"}'
+curl.exe -N "$api/jobs/$($job.id)/events"
+Invoke-RestMethod "$api/jobs/$($job.id)/result"
+```
+
+the first request returns a job id right away. the stream shows how many papers made it through retrieval, ranking, extraction and synthesis. ranking can include spares. extraction counts usable analyses. a job can finish with a clarification, a partial result or just summaries. check the result's `status` before opening a map.
+
+if i close the stream, the search keeps going. `GET /api/v1/jobs` lists the last 50 jobs. `GET /api/v1/jobs/{id}` includes the event history and any error. an EventSource reconnects with `Last-Event-ID` to pick up where it left off. close it when the job says `finished` or `failed`.
+
+i run one API process and one job at a time. submitting the same query twice while it's active returns the same id. if the API crashes, the next startup marks unfinished jobs as failed. i can retry them myself without risking an automatic paid rerun.
+
+## reopening and refreshing maps
+
+`GET /api/v1/landscapes` lists saved maps. open one with `GET /api/v1/landscapes/{id}`. that reads SQLite without calling arXiv or a model.
+
+to refresh, post the same query to `/api/v1/jobs` with `"force_refresh": true`. wait for an ordinary search on that query to finish first or you'll get a 409. Ohara checks arXiv again and reuses matching analyses. changing a paper version, abstract, provider, model, prompt or output schema can trigger another extraction.
+
+a complete or limited result with a map and reading path updates the saved entry in place. if a refresh fails or returns a partial result, the last good map stays put. older results are still available by job id.
+
+i tried this over HTTP with the same 150 RAG abstracts, `balanced` ranking and a fresh test library. i disconnected and rejoined both streams. the first job took 62.54s and the repeat took 0.56s including the stream's polling delay. both used Ollama. those times skip live arXiv retrieval.
+
 ## where the papers come from
 
 one search can make up to five arXiv queries. you get up to 150 papers back in the order Ohara pulled them. check `failed_queries` if the list looks short.
