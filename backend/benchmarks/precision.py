@@ -4,13 +4,14 @@ from pathlib import Path
 
 import arxiv
 
+from backend.curator import direct_picks
 from backend.ranking import semantic_order, shortlist
 from backend.retrieval import client, normalize
 
 
-def precision_at_20(ids, labels):
+def precision_at(ids, labels, k):
     # empty slots count as misses so returning one easy paper cannot score 100%.
-    return sum(labels[key] for key in ids[:20]) / 20
+    return sum(labels[key] for key in ids[:k]) / k
 
 
 def main():
@@ -25,10 +26,15 @@ def main():
         if papers.keys() != labels.keys() or not all(papers.values()):
             raise SystemExit(f"incomplete pool for {topic}")
         ranked = semantic_order(topic, [papers[key] for key in labels])
-        for method, candidates in [("minilm", ranked), ("diversified", shortlist(ranked))]:
+        for method, candidates, k in [
+            ("minilm", ranked, 20),
+            ("diversified", shortlist(ranked), 20),
+            ("minilm", direct_picks(topic, ranked, balanced=False), 5),
+            ("balanced", direct_picks(topic, ranked, balanced=True), 5),
+        ]:
             ids = [c.paper.url.split("/abs/")[1] for c in candidates]
-            value = precision_at_20(ids, labels)
-            print(f"{split} | {topic} | {method} | precision@20 {value:.0%}")
+            value = precision_at(ids, labels, k)
+            print(f"{split} | {topic} | {method} | precision@{k} {value:.0%}")
 
 
 if __name__ == "__main__":

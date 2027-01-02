@@ -155,11 +155,12 @@ def test_balanced_picks_reserve_early_work_and_overview():
     pool[2].title = "an overview of image retrieval"
     pool[3].title = "image retrieval: an embedding approach"
     pool[4].title = "benchmarking image retrieval"
+    pool[5].title = "image retrieval: a taxonomy"
     ranked = [ranking.Candidate(paper=p, score=score, reason="match") for p, score in
               zip(pool, [3, 7, 7, 7, 7] + [10] * 9)]
     ranked.sort(key=lambda c: -c.score)
     picks = curator.direct_picks("image retrieval", ranked, balanced=True)
-    assert [p.paper for p in picks] == [pool[i] for i in (2, 1, 3, 4, 5, 6, 7)]
+    assert [p.paper for p in picks] == [pool[i] for i in (2, 1, 3, 4, 6, 5, 7)]
     assert picks[0].role == "survey" and picks[3].role == "evaluation"
 
 

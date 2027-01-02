@@ -1,12 +1,13 @@
 import csv
 from pathlib import Path
 
-from backend.benchmarks.precision import precision_at_20
+from backend.benchmarks.precision import precision_at
 
 
 def test_precision_counts_missing_slots_and_stops_at_20():
-    assert precision_at_20(["a"], {"a": 1}) == 0.05
-    assert precision_at_20(list(range(21)), {i: int(i >= 4) for i in range(21)}) == 0.8
+    assert precision_at(["a"], {"a": 1}, 5) == 0.2
+    assert precision_at(["a"], {"a": 1}, 20) == 0.05
+    assert precision_at(list(range(21)), {i: int(i >= 4) for i in range(21)}, 20) == 0.8
 
 
 def test_eval_pools_are_disjoint():

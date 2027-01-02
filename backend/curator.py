@@ -101,7 +101,7 @@ def direct_picks(topic, ranked, *, balanced):
         terms = title_terms(topic)
         matching = [c for c in strong if terms and terms <= title_terms(c.paper.title)]
         dated = sorted(matching, key=lambda c: c.paper.published)
-        overview = re.compile(r"\b(survey|review|tutorial|overview|introduction)\b", re.I)
+        overview = re.compile(r"\b(survey|review|tutorial|overview|introduction|taxonomy)\b", re.I)
         studies = [c for c in dated if not overview.search(c.paper.title)]
         take((c for c in dated if overview.search(c.paper.title)),
              "early overview among the stronger matches", "survey")
