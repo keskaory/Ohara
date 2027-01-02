@@ -1,17 +1,25 @@
 "use client";
 
-import { BookOpen, Plus, Settings, X } from "lucide-react";
+import { BookOpen, Moon, Plus, Settings, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 export default function Header() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, setLarge] = useState(false);
+  const [night,setNight] = useState(true);
+  function theme(dark:boolean) {
+    setNight(dark);
+    document.documentElement.dataset.theme = dark?"night":"light";
+  }
   function size(enabled: boolean) {
     setLarge(enabled);
     document.documentElement.classList.toggle("large", enabled);
   }
-  useEffect(() => { size(localStorage.getItem("ohara-large") === "yes"); }, []);
+  useEffect(() => {
+    size(localStorage.getItem("ohara-large") === "yes");
+    theme(localStorage.getItem("ohara-theme")!=="light");
+  }, []);
 
   return <header className="mast">
     <Link className="logo" href="/">
@@ -23,6 +31,10 @@ export default function Header() {
     <nav aria-label="Main">
       <Link href="/#search" aria-label="New search" onClick={() => document.getElementById("search")?.focus()}><Plus/><span>New search</span></Link>
       <Link href="/library" aria-label="Library"><BookOpen/><span>Library</span></Link>
+      <button className="theme" aria-label={night?"Use light theme":"Use night theme"} onClick={()=>{
+        theme(!night);
+        localStorage.setItem("ohara-theme",night?"light":"night");
+      }}>{night?<Sun/>:<Moon/>}</button>
       <button aria-label="Settings" onClick={() => dialog.current?.showModal()}><Settings/></button>
     </nav>
     <dialog ref={dialog} aria-label="Settings" className="settings">

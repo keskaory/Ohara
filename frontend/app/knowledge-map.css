@@ -76,7 +76,10 @@
 @media(max-width:1000px){.legend{display:none}}
 @media(max-width:800px){
   .knowledge,.knowledge.inspecting { height:auto; grid-template-columns:100%; }
-  .graph-area { height:clamp(390px,58dvh,620px); }
+  .graph-area { height:clamp(450px,63dvh,655px); padding:58px 0 54px; }
+  .graph-area .react-flow { overflow:visible!important; }
+  .graph-bottom { bottom:6px; }
+  .graph-area .react-flow__attribution { bottom:-47px; }
   .inspector { border:0; border-top:1px solid var(--line); padding:1rem .6rem; overflow:visible; }
   .view-paper { position:static; }
   .graph-tools { font-size:.85rem; }

@@ -39,14 +39,15 @@ function DotView({data}: NodeProps<Dot>) {
   const name = title(point.label);
   const text = topic ? shortNames[point.label.toLowerCase()] || name : point.label;
   const caption = point.kind === "paper" ? text.split(": ")[0] : text;
+  const above = point.kind==="paper" && point.x>0 && Math.abs(point.y)<95;
   return <>
     <Handle type="target" position={Position.Left}/>
-    <button type="button" className={"dot " + point.kind + (chosen ? " chosen" : "")}
+    <button type="button" className={"dot " + point.kind + (chosen ? " chosen" : "") + (point.x>0 ? " east":"")}
       style={{color:point.color}} aria-label={name} aria-pressed={chosen}
       onClick={activate} title={name}>
       {topic && <Orbit/>}
       <span className="orb">{topic && <b className={text.length>6?"long":""}>{text}</b>}</span>
-      {!topic && (point.kind==="cluster" || show) && <span className="dot-caption">{caption}</span>}
+      {!topic && (point.kind==="cluster" || show) && <span className={above?"dot-caption above":"dot-caption"}>{caption}</span>}
     </button>
     <Handle type="source" position={Position.Right}/>
   </>;
@@ -69,10 +70,11 @@ export default function KnowledgeMap({data,open,finding}:Props) {
   useEffect(()=>setGuiding(new URLSearchParams(location.search).has("guide")),[]);
   const map = data.landscape!;
   const {points,links} = useMemo(()=>graph(data),[data]);
+  const [portrait,setPortrait] = useState(false);
   const initial = useMemo(()=>points.map(point=>({
-    id:point.id, type:"dot", data:{point}, position:{x:point.x,y:point.y},
+    id:point.id, type:"dot", data:{point}, position:portrait?{x:-point.y,y:point.x}:{x:point.x,y:point.y},
     draggable:point.kind!=="topic",
-  })),[points]);
+  })),[points,portrait]);
   const [nodes,setNodes,onNodesChange] = useNodesState<Dot>(initial);
   const [flow,setFlow] = useState<ReactFlowInstance<Dot>>();
   const [selected,select] = useState<string | null>(
@@ -85,6 +87,7 @@ export default function KnowledgeMap({data,open,finding}:Props) {
   const [filters,setFilters] = useState(false);
   const [focused,setFocused] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
+  const drag = useRef<{x:number;y:number} | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const row = (id:string)=>data.records.find(r=>r.selection.paper.arxiv_id===id)!;
   const visible = points.filter(p=>!group || p.kind==="topic" || p.groups.includes(Number(group)));
@@ -124,10 +127,18 @@ export default function KnowledgeMap({data,open,finding}:Props) {
 
   useEffect(()=>{
     if (!flow || !canvas.current) return;
-    const observer = new ResizeObserver(()=>flow.fitView(fit));
+    const observer = new ResizeObserver(([entry])=>{
+      setPortrait(entry.contentRect.width < 560);
+      flow.fitView(fit);
+    });
     observer.observe(canvas.current);
     return ()=>observer.disconnect();
   },[flow]);
+
+  useEffect(()=>{
+    setNodes(initial);
+    if(flow) requestAnimationFrame(()=>flow.fitView(fit));
+  },[initial,flow,setNodes]);
 
   function choose(id:string, center=false) {
     setGuiding(false);
@@ -148,6 +159,16 @@ export default function KnowledgeMap({data,open,finding}:Props) {
     setInferred(true);
     setFilters(false);
     requestAnimationFrame(()=>flow?.fitView({...fit,duration:duration()}));
+  }
+  function followCluster(node:Dot) {
+    if(node.data.point.kind!=="cluster" || !drag.current) return;
+    const dx=node.position.x-drag.current.x;
+    const dy=node.position.y-drag.current.y;
+    drag.current=node.position;
+    const members=map.clusters[node.data.point.groups[0]].paper_ids;
+    setNodes(previous=>previous.map(n=>members.includes(n.id)?{
+      ...n,position:{x:n.position.x+dx,y:n.position.y+dy},
+    }:n));
   }
   function related(id:string, relation:string) {
     return <button key={id+relation} className="related" onClick={()=>choose(id,true)}>
@@ -179,6 +200,9 @@ export default function KnowledgeMap({data,open,finding}:Props) {
           }};
         })}
         onNodesChange={onNodesChange} onInit={setFlow}
+        onNodeDragStart={(_,node)=>{drag.current=node.position;}}
+        onNodeDrag={(_,node)=>followCluster(node)}
+        onNodeDragStop={()=>{drag.current=null;setHover("");}}
         onNodeMouseEnter={(_,node)=>setHover(node.id)} onNodeMouseLeave={()=>setHover("")}
         onPaneClick={()=>{setFilters(false);setQuery("");}}
         nodeTypes={nodeTypes} edgeTypes={edgeTypes} nodeOrigin={[.5,.5]} fitView fitViewOptions={fit}
