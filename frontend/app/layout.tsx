@@ -1,11 +1,14 @@
+import "@fontsource-variable/inter";
+import "@fontsource-variable/source-serif-4/standard.css";
 import "./globals.css";
+import Header from "./header";
 
 export const metadata = { title: "Ohara" };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><Header />{children}</body>
     </html>
   );
 }

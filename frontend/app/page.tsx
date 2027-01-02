@@ -1,19 +1,15 @@
-import { libraryReady } from "./health";
+import SearchBox from "./search";
+import Library from "./library-list";
+import Terrain from "./terrain";
 
-export default async function Home() {
-  const ready = await libraryReady();
-
-  return (
-    <main className="mx-auto max-w-3xl px-6 pt-[18vh] text-stone-950">
-      <h1 className="font-serif text-7xl tracking-tight">Ohara</h1>
-      <p className="mt-6 flex items-center gap-3 text-lg">
-        <span className={`size-3 rounded-full ${ready ? "bg-teal-700" : "bg-amber-600"}`} />
-        {ready ? "Local library connected" : "Library unavailable. Check the API and reload."}
-      </p>
-      <div className="mt-8 flex gap-6 border-t border-stone-200 pt-5 text-teal-800 underline underline-offset-4">
-        <a href="/">Check again</a>
-        <a href="http://127.0.0.1:8000/docs">API docs</a>
-      </div>
-    </main>
-  );
+export default async function Home({searchParams}: {searchParams: Promise<{topic?: string}>}) {
+  const {topic} = await searchParams;
+  return <main className="home">
+    <Terrain/>
+    <section className="intro">
+      <h1>What will you explore?</h1>
+      <SearchBox key={topic} initial={topic}/>
+    </section>
+    <Library recent/>
+  </main>;
 }
